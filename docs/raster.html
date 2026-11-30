@@ -16,8 +16,10 @@ nav_id: raster
   tests affected. Hover a cell for the exact numbers; click it to see that
   tool's failing tests and their tracebacks. Tools appear the first time
   they're actually tested, so the row list grows over time rather than
-  starting from a fixed list. The bar above each run column shows how many
-  tools it affected and how much of the toolset it actually covered (click
+  starting from a fixed list. Tools with no results in the runs currently
+  shown (excluded or dropped from the tested set) are hidden; the button
+  next to the search box shows them. The bar above each run column shows how
+  many tools it affected and how much of the toolset it actually covered (click
   it for a run-wide breakdown); the bar to the right of each tool shows how
   often that tool has had trouble over the runs currently shown (click it,
   or the tool's name, for that tool's history).
@@ -70,6 +72,7 @@ nav_id: raster
     <input id="gx-raster-search" type="text" placeholder="Find a tool…" class="gx-raster-search">
     <button type="button" id="gx-raster-search-clear" class="gx-raster-search-clear" aria-label="Clear search" hidden>&times;</button>
   </span>
+  <button id="gx-raster-untested" type="button" hidden></button>
   <span class="gx-jump-label">Jump to</span>
   <div id="gx-raster-jump" class="gx-raster-jump"></div>
 </div>
@@ -1026,6 +1029,7 @@ nav_id: raster
     var filterErrorBtn = document.getElementById("gx-raster-filter-error");
     var filterFailureBtn = document.getElementById("gx-raster-filter-failure");
     var filterBothBtn = document.getElementById("gx-raster-filter-both");
+    var untestedBtn = document.getElementById("gx-raster-untested");
 
     var tools = matrix.tools;
     var runs = matrix.runs;
@@ -1045,6 +1049,7 @@ nav_id: raster
     var inspectorState = null;
     var density = "readable"; // "readable" | "overview" - toggled by the density buttons
     var toolFilter = "all"; // "all" | "error" | "failure" | "both" - toggled by the Errors/Failures/Errors or Failures pill
+    var showUntested = false; // whether rows with no cells in the visible run window are drawn
     var searchQuery = ""; // lowercased free text - rows whose shortName doesn't contain it are hidden, combines with toolFilter
     var visibleTools = tools; // recomputed at the top of every draw() - the filtered row set
     var searchHighlightRow = null;
@@ -1103,9 +1108,19 @@ nav_id: raster
       nCols = computeCols();
       clampWindow();
       var visibleRuns = currentRunIds();
-      visibleTools = tools
+      var matchingTools = tools
         .filter(function (toolId) { return toolFilter === "all" || toolMatchesFilter(toolId, toolFilter, matrix); })
         .filter(function (toolId) { return !searchQuery || shortName(toolId).toLowerCase().indexOf(searchQuery) >= 0; });
+      var testedTools = matchingTools.filter(function (toolId) {
+        var toolCells = matrix.cells[toolId] || {};
+        return visibleRuns.some(function (runId) { return toolCells[runId]; });
+      });
+      var untestedCount = matchingTools.length - testedTools.length;
+      visibleTools = showUntested ? matchingTools : testedTools;
+      untestedBtn.hidden = untestedCount === 0;
+      untestedBtn.textContent = (showUntested ? "Hide " : "Show ") + untestedCount + " untested";
+      untestedBtn.title = untestedCount + (untestedCount === 1 ? " tool has" : " tools have") +
+        " no results in the runs shown (excluded, or dropped from the tested set)";
       rebuildJumpIndex();
 
       var dpr = window.devicePixelRatio || 1;
@@ -2060,6 +2075,10 @@ nav_id: raster
     });
     newerBtn.addEventListener("click", function () {
       windowStart += 1;
+      draw();
+    });
+    untestedBtn.addEventListener("click", function () {
+      showUntested = !showUntested;
       draw();
     });
 
