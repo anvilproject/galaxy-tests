@@ -2,9 +2,9 @@
 # every tool job running on the head node's own Kubernetes cluster, on a VM
 # large enough to hold them (n2-standard-32, 32 vCPUs / 128 GB, by default).
 #
-# Counterpart of anvil-test-warm-pool.yaml. Both call
-# anvil-deploy-and-test.yaml, which is anvil-test.yaml's job with the
-# deployment choices as inputs: the harness, the pinned tool list and the
+# Counterpart of anvil-experiment-warm-pool.yaml. Both call
+# _anvil-deploy-and-test.yaml, the job anvil-nightly.yaml runs, with
+# different deployment inputs: the harness, the pinned tool list and the
 # report pipeline are the nightly's and only the deployment differs, so a run
 # here is directly comparable with a nightly run or a warm-pool run. Reports
 # are never committed to main from here (commit-reports is fixed to false):
@@ -23,7 +23,7 @@
 # Manual dispatch only. workflow_dispatch allows at most ten inputs, which is
 # why the page-size/number and random-sample selection modes are not exposed
 # here; tool-list-file covers the pinned list and any other list file.
-name: Anvil tool tests without GCP Batch (32-core VM)
+name: AnVIL experiment - tool tests without GCP Batch (32-core VM)
 
 on:
   workflow_dispatch:
@@ -70,7 +70,7 @@ on:
 jobs:
   no-batch:
     name: Deploy without GCP Batch and run tool tests
-    uses: ./.github/workflows/anvil-deploy-and-test.yaml
+    uses: ./.github/workflows/_anvil-deploy-and-test.yaml
     permissions:
       contents: read
       id-token: write

@@ -1,0 +1,70 @@
+# The nightly AnVIL run: deploy Galaxy on a fresh GCE VM via
+# galaxy-k8s-boot, run the pinned tool-test suite against it, and commit the
+# reports to `main`. The job itself lives in _anvil-deploy-and-test.yaml,
+# shared with the anvil-experiment-* workflows; this file only supplies the
+# triggers and the nightly configuration, which is that workflow's defaults.
+name: AnVIL nightly deploy and tool tests
+
+on:
+  # ~1am US Eastern. cron is UTC-only and doesn't shift with daylight
+  # saving, so this is ~1am EST (winter) but ~2am EDT (summer, roughly
+  # mid-March to early November) - there's no single cron expression that
+  # tracks the DST-adjusted local time exactly. Minute offset from :00 is
+  # deliberate: GitHub Actions explicitly warns that schedule triggers see
+  # more delay right at the top of the hour, since that's when the most
+  # repos' cron schedules fire at once (confirmed live - the 6:00 UTC
+  # trigger was ~11h late on 2026-08-27 during a GitHub Actions incident,
+  # and still hadn't fired by mid-morning UTC on 2026-08-28 with no
+  # incident reported at all).
+  schedule:
+    - cron: '52 5 * * *'
+  workflow_dispatch:
+    inputs:
+      instance-name:
+        description: 'GCE instance name prefix (a timestamp is appended)'
+        default: 'anvil-test-ci'
+        required: true
+      parallel-tests:
+        description: 'Concurrent galaxy-tool-test processes (outer fan-out)'
+        default: '32'
+        required: true
+      run-tests:
+        description: 'Run the full tool-test suite (false = time the deploy only)'
+        type: boolean
+        default: true
+      test-page-size:
+        description: 'galaxy-tool-test --page-size (0 = disabled, run everything)'
+        default: '0'
+        required: true
+      test-page-number:
+        description: 'galaxy-tool-test --page-number (only used if test-page-size != 0)'
+        default: '0'
+        required: true
+      tool-list-file:
+        description: 'Repo-relative path to a tool-ID list to test (one per line) - takes priority over random-tool-count/test-page-size/number. Defaults to the same pinned list scheduled runs use, so an unmodified manual dispatch tracks the scheduled set; clear it to fall back to random-tool-count instead.'
+        default: '.github/scheduled-tool-ids.txt'
+        required: false
+      random-tool-count:
+        description: 'Test a random sample of this many tools instead (0 = disabled; only used if tool-list-file is blank/not found; takes priority over test-page-size/number)'
+        default: '0'
+        required: true
+
+jobs:
+  nightly:
+    name: Deploy Galaxy and run tool tests
+    uses: ./.github/workflows/_anvil-deploy-and-test.yaml
+    permissions:
+      contents: read
+      id-token: write
+    secrets: inherit
+    # inputs.* is empty on the schedule trigger, so every value falls back
+    # to the dispatch default. tool-list-file is the exception: a dispatch
+    # may clear it on purpose, and `||` would refill it.
+    with:
+      instance-name: ${{ inputs.instance-name || 'anvil-test-ci' }}
+      parallel-tests: ${{ inputs.parallel-tests || '32' }}
+      run-tests: ${{ github.event_name == 'schedule' || inputs.run-tests }}
+      test-page-size: ${{ inputs.test-page-size || '0' }}
+      test-page-number: ${{ inputs.test-page-number || '0' }}
+      tool-list-file: ${{ github.event_name == 'schedule' && '.github/scheduled-tool-ids.txt' || inputs.tool-list-file }}
+      random-tool-count: ${{ inputs.random-tool-count || '0' }}

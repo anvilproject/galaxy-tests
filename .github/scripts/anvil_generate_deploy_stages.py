@@ -99,8 +99,7 @@ def build_stages(durations: dict[str, float], named_tasks: set[str]) -> list[dic
     # own local ranking. Using a global set (rather than each run picking
     # its own top N) is what makes a task's color/stacking position stable
     # across every run: a task that's merely large in one unusual run still
-    # lands in "Other tasks" there if it isn't a *generally* large one
-    # (v2_startup_ui.md "Keep segment order stable across every run").
+    # lands in "Other tasks" there if it isn't a *generally* large one.
     named = [(name, seconds) for name, seconds in durations.items() if name in named_tasks]
     named.sort(key=lambda kv: -kv[1])
     stages = [{"name": name, "seconds": round(seconds, 2)} for name, seconds in named]

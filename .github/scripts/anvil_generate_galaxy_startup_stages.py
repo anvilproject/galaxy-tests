@@ -63,7 +63,7 @@ DEPLOYMENTS_DIR = "reports/anvil/deployments"
 OUT_PATH = "docs/deploy-data/galaxy-startup-stages.json"
 GITHUB_BASE = "https://github.com/anvilproject/galaxy-tests/blob/main"
 # Compressed for runs from 2026-08-28 on (see the gzip fix in
-# anvil-test.yaml's "Save Galaxy web handler startup log" step); older
+# _anvil-deploy-and-test.yaml's "Save Galaxy web handler startup log" step); older
 # committed runs still have the plain, uncompressed filename - check both
 # so historical runs don't silently drop out of the chart.
 LOG_FILENAMES = ("galaxy-web-startup.log.gz", "galaxy-web-startup.log")

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Samples the VM's connection-admission counters for §A5 Theory 2.
+# Samples the VM's connection-admission counters during a run.
 #
 # The runner records its own view of a failed handshake; nginx records
 # requests that already completed one. Neither can say whether a SYN
