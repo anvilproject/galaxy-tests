@@ -4,8 +4,8 @@
 # (benchmarked by hand with ABM in anvil-gpu-benchmarks; this runs the
 # tool-test suite against the same mechanism).
 #
-# Counterpart of anvil-test-no-batch.yaml; see there for how the two relate
-# to anvil-test.yaml through anvil-deploy-and-test.yaml, and why reports are
+# Counterpart of anvil-experiment-no-batch.yaml; see there for how the two
+# relate to the nightly through _anvil-deploy-and-test.yaml, and why reports are
 # never committed to main from here. The pooled runner is
 # not in the dev image yet: it ships in the anvil-test image that
 # galaxy-k8s-boot's anvil-test-mixin branch deploys through
@@ -24,7 +24,7 @@
 # (600 s / 4). The GPU destination keeps its own 180 s TTL regardless; with
 # this image image_learner and the other gpu-tagged tools in the pinned list
 # run on L4 VMs, not on the CPU destination as in the nightly.
-name: Anvil tool tests with GCP Batch warm VM pool
+name: AnVIL experiment - tool tests with GCP Batch warm VM pool
 
 on:
   workflow_dispatch:
@@ -71,7 +71,7 @@ on:
 jobs:
   warm-pool:
     name: Deploy with the Batch warm pool and run tool tests
-    uses: ./.github/workflows/anvil-deploy-and-test.yaml
+    uses: ./.github/workflows/_anvil-deploy-and-test.yaml
     permissions:
       contents: read
       id-token: write

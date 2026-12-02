@@ -15,7 +15,7 @@ WORKFLOWS = Path(__file__).resolve().parents[1] / "workflows"
 
 class CleanupTest(unittest.TestCase):
     def run_cleanup(self, instances="", list_status=0, delete_status=0):
-        workflow = yaml.safe_load((WORKFLOWS / "anvil-cleanup.yaml").read_text())
+        workflow = yaml.safe_load((WORKFLOWS / "_anvil-cleanup.yaml").read_text())
         script = workflow["jobs"]["cleanup"]["steps"][-1]["run"]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -64,15 +64,21 @@ class CleanupTest(unittest.TestCase):
         result, _ = self.run_cleanup("ci-vm-one\n", delete_status=1)
         self.assertNotEqual(result.returncode, 0)
 
-    def test_both_deployment_workflows_use_independent_cleanup(self):
-        for name in ("anvil-test.yaml", "anvil-deploy-and-test.yaml"):
-            with self.subTest(workflow=name):
-                data = yaml.safe_load((WORKFLOWS / name).read_text())
-                cleanup = data["jobs"]["cleanup-vm"]
-                self.assertEqual(cleanup["needs"], "deploy-and-test")
-                self.assertEqual(cleanup["if"], "${{ always() }}")
-                self.assertEqual(cleanup["uses"], "./.github/workflows/anvil-cleanup.yaml")
+    def test_deployment_workflow_uses_independent_cleanup(self):
+        data = yaml.safe_load((WORKFLOWS / "_anvil-deploy-and-test.yaml").read_text())
+        cleanup = data["jobs"]["cleanup-vm"]
+        self.assertEqual(cleanup["needs"], "deploy-and-test")
+        self.assertEqual(cleanup["if"], "${{ always() }}")
+        self.assertEqual(cleanup["uses"], "./.github/workflows/_anvil-cleanup.yaml")
 
+    def test_every_deploying_workflow_goes_through_the_shared_job(self):
+        callers = sorted(WORKFLOWS.glob("anvil-*.yaml"))
+        self.assertTrue(callers)
+        for path in callers:
+            with self.subTest(workflow=path.name):
+                jobs = yaml.safe_load(path.read_text())["jobs"]
+                self.assertEqual([job.get("uses") for job in jobs.values()],
+                                 ["./.github/workflows/_anvil-deploy-and-test.yaml"])
 
 if __name__ == "__main__":
     unittest.main()

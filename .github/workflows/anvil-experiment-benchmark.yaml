@@ -4,8 +4,8 @@
 # runs tool execution was 10 to 12 percent of Batch VM time; the rest was
 # boot, idle and teardown).
 #
-# Third of the experiment callers of anvil-deploy-and-test.yaml, next to
-# anvil-test-no-batch.yaml and anvil-test-warm-pool.yaml. The deployment
+# Third of the experiment callers of _anvil-deploy-and-test.yaml, next to
+# anvil-experiment-no-batch.yaml and anvil-experiment-warm-pool.yaml. The deployment
 # inputs are the same as theirs, so the three configurations compared with
 # the tool tests can be rerun here by passing their settings:
 #
@@ -41,7 +41,7 @@
 #
 # Manual dispatch only; workflow_dispatch allows at most ten inputs, so the
 # billing label is fixed to experiment=benchmark-2g.
-name: Anvil workflow and tool-matrix benchmark (2 GB inputs)
+name: AnVIL experiment - workflow and tool-matrix benchmark (2 GB inputs)
 
 on:
   workflow_dispatch:
@@ -90,7 +90,7 @@ on:
 jobs:
   benchmark:
     name: Deploy Galaxy and run the workflow benchmark
-    uses: ./.github/workflows/anvil-deploy-and-test.yaml
+    uses: ./.github/workflows/_anvil-deploy-and-test.yaml
     permissions:
       contents: read
       id-token: write

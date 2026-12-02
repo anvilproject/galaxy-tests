@@ -56,7 +56,7 @@ class ScheduledToolCommentsTest(unittest.TestCase):
             self.assertIn("Sorted 2 tool IDs", output.getvalue())
 
     def test_workflow_filters_comments_and_blanks_without_splitting_ids(self):
-        workflow = (SCRIPTS.parent / "workflows/anvil-test.yaml").read_text()
+        workflow = (SCRIPTS.parent / "workflows/_anvil-deploy-and-test.yaml").read_text()
         patterns = re.findall(r"awk '([^']+)' .+ > /tmp/sampled_tool_ids.txt", workflow)
         self.assertEqual(len(patterns), 2, "Both scheduled and manual lists must be filtered")
         with tempfile.TemporaryDirectory() as directory:

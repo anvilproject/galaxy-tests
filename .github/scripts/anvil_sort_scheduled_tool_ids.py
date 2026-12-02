@@ -3,7 +3,7 @@
 Measured durations when recent runs provide them, GCP Batch routing as the
 proxy when they do not.
 
-Why order at all: the scheduled run's dispatch loop (anvil-test.yaml's "Run tool tests"
+Why order at all: the scheduled run's dispatch loop (_anvil-deploy-and-test.yaml's "Run tool tests"
 step) reads this file top to bottom, forking one worker per line as client
 slots free up. Local-routed tools are individually fast and cycle through
 quickly; GCP Batch jobs are individually slow (each provisions its own VM
@@ -58,7 +58,7 @@ RESULTS_GLOB = "reports/anvil/tool-tests/*/results.json"
 RUNS_TO_CONSIDER = 3
 # A tool's own test cases run inside one worker at this width, so its
 # contribution to the run is its cases packed into that many lanes, not
-# their sum. Keep in step with --parallel-tests in anvil-test.yaml.
+# their sum. Keep in step with --parallel-tests in _anvil-deploy-and-test.yaml.
 INNER_PARALLELISM = 4
 
 # k8s (local) destination's caps - values/values.yml's tpv_rules_local.yml

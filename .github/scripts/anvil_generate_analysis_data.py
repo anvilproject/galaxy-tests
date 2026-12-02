@@ -1,6 +1,5 @@
 """Regenerate docs/analysis-data/analysis.json: the "Results brief" page's
-incident-level view of docs/raster-data - see v2_brief.md for the full
-design. The raster answers "what happened where?"; this answers "what
+incident-level view of docs/raster-data. The raster answers "what happened where?"; this answers "what
 deserves attention now, and why?"
 
 Built entirely from docs/raster-data/{manifest,matrix}.json and
@@ -181,9 +180,8 @@ def extract_signature(execution_problem: str | None, output_problems: list[str] 
     the execution-level problem (a traceback's final line, or a one-line
     exception like a job-in-error-state message) over downstream
     output-comparison noise Planemo tacks on after a job that never really
-    ran - per v2_brief.md: "Do not group every 'Job in error state'
-    together. That is only a wrapper; the useful signature is usually
-    deeper in stderr or the traceback" - and conversely, a job-in-error
+    ran - "Job in error state" is only a wrapper, and the useful
+    signature is usually deeper in stderr or the traceback - and conversely, a job-in-error
     wrapper that IS the deepest available signal (no traceback at all)
     should win over an incidental diff message that happens to be listed
     after it.

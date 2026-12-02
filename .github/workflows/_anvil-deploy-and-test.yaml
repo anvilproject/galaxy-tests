@@ -1,56 +1,96 @@
-# Milestone 1/4 of v2_plan.md: deploy Galaxy via galaxy-k8s-boot's `anvil`
-# branch (VM + GCP Batch, no GKE/GalaxyKubeMan), run the AnVIL tool-test
-# suite, and commit deployment/tool-test reports back to `main`.
+# Reusable deploy-and-test job: deploy Galaxy on one GCE VM via galaxy-k8s-boot,
+# run the AnVIL tool-test suite against it, and commit the reports to `main`.
 #
-# Not yet fully wired up (see v2_plan.md §7/§9):
-#   - no matrix/parallel-job split — single `galaxy-tool-test` process,
-#     scaled via --parallel-tests, to measure whether that alone is enough
-#   - no "expected vs. loaded" toolset check yet
-name: Anvil Deployment and Tool Tests (dry run)
+# Every input default reproduces the nightly configuration, which
+# anvil-nightly.yaml runs as is. The anvil-experiment-* workflows override
+# the deployment choices (galaxy-k8s-boot repo and ref, machine type, boot
+# disk, Helm values files, Ansible extra vars, GCP Batch warm-pool settings)
+# and keep the same harness, tool list and report pipeline, so their results
+# are directly comparable with a nightly run.
+#
+# Callers must pass `secrets: inherit` (GIT_TOKEN for the report push,
+# GEMINI_API_KEY for the results-brief summary) and grant the job
+# `contents: read` and `id-token: write`.
+name: AnVIL deploy and tool tests (reusable)
 
 on:
-  # ~1am US Eastern. cron is UTC-only and doesn't shift with daylight
-  # saving, so this is ~1am EST (winter) but ~2am EDT (summer, roughly
-  # mid-March to early November) - there's no single cron expression that
-  # tracks the DST-adjusted local time exactly. Minute offset from :00 is
-  # deliberate: GitHub Actions explicitly warns that schedule triggers see
-  # more delay right at the top of the hour, since that's when the most
-  # repos' cron schedules fire at once (confirmed live - the 6:00 UTC
-  # trigger was ~11h late on 2026-08-27 during a GitHub Actions incident,
-  # and still hadn't fired by mid-morning UTC on 2026-08-28 with no
-  # incident reported at all).
-  schedule:
-    - cron: '52 5 * * *'
-  workflow_dispatch:
+  workflow_call:
     inputs:
+      # ----- what to test: the same inputs anvil-nightly.yaml exposes -----
       instance-name:
         description: 'GCE instance name prefix (a timestamp is appended)'
-        default: 'anvil-test-ci'
+        type: string
         required: true
       parallel-tests:
         description: 'Concurrent galaxy-tool-test processes (outer fan-out)'
+        type: string
         default: '32'
-        required: true
       run-tests:
         description: 'Run the full tool-test suite (false = time the deploy only)'
         type: boolean
         default: true
       test-page-size:
         description: 'galaxy-tool-test --page-size (0 = disabled, run everything)'
+        type: string
         default: '0'
-        required: true
       test-page-number:
         description: 'galaxy-tool-test --page-number (only used if test-page-size != 0)'
+        type: string
         default: '0'
-        required: true
       tool-list-file:
-        description: 'Repo-relative path to a tool-ID list to test (one per line) - takes priority over random-tool-count/test-page-size/number. Defaults to the same pinned list scheduled runs use, so an unmodified manual dispatch tracks the scheduled set; clear it to fall back to random-tool-count instead.'
+        description: 'Repo-relative path to a tool-ID list to test (one per line) - takes priority over random-tool-count/test-page-size/number. Empty falls back to random-tool-count.'
+        type: string
         default: '.github/scheduled-tool-ids.txt'
-        required: false
       random-tool-count:
-        description: 'Test a random sample of this many tools instead (0 = disabled; only used if tool-list-file is blank/not found; takes priority over test-page-size/number)'
+        description: 'Test a random sample of this many tools instead (0 = disabled; only used if tool-list-file is blank/not found)'
+        type: string
         default: '0'
-        required: true
+      # ----- how to deploy -----
+      k8s-boot:
+        description: 'galaxy-k8s-boot source as owner/repo@ref. The runner checks it out for bin/launch_vm.sh and the VM pulls the same ref, so every values file below must exist on it.'
+        type: string
+        default: 'galaxyproject/galaxy-k8s-boot@dev'
+      machine-type:
+        description: 'GCE machine type of the single VM that runs Galaxy (and, without GCP Batch, every job)'
+        type: string
+        default: 't2d-standard-16'
+      boot-disk-size:
+        description: 'launch_vm.sh --boot-disk-size; with --ephemeral-only this one disk holds everything'
+        type: string
+        default: '200GB'
+      values-files:
+        description: 'Space-separated Helm values files, repo-relative, in -f order (later files override earlier ones). Passing any replaces launch_vm.sh''s own default, so values/values.yml must be listed.'
+        type: string
+        default: 'values/values.yml mixins/testing.yml mixins/ci-concurrency.yml mixins/debug.yml'
+      extra-vars:
+        description: 'Space-separated KEY=VALUE Ansible variables for the playbook, each passed as launch_vm.sh --extra-var (needs a galaxy-k8s-boot ref that has that flag). Empty passes none.'
+        type: string
+        default: ''
+      disable-postinstall-imports:
+        description: 'Pass --profile "" so the post-install import profile is skipped (required with the warm-pool test image)'
+        type: boolean
+        default: false
+      batch-pool-settings:
+        description: 'JSON object saved to the AnVIL admin extension''s "GCP Batch Settings" form before tests start, e.g. {"pool_enabled": true, "pool_ttl_seconds": 120, "pool_max_size": 2}. Empty leaves the deployment''s own values. Needs a galaxy-k8s-boot ref with mixins/anvil-test.yml.'
+        type: string
+        default: ''
+      experiment-label:
+        description: 'Added to the VM''s GCE labels as experiment=<value> for billing attribution. Empty adds nothing.'
+        type: string
+        default: ''
+      commit-reports:
+        description: 'Commit this run''s reports and dashboard data to main. False still uploads them as a workflow artifact.'
+        type: boolean
+        default: true
+      # ----- realistic-workload benchmark instead of (or as well as) tool tests -----
+      benchmark-experiment:
+        description: 'Repo-relative abm experiment file (see benchmarks/experiments/). When set, the run stages benchmarks/bootstrap.yml on the instance and runs every benchmark_confs workload concurrently per run, writing abm metrics to results/benchmark-metrics. Empty disables.'
+        type: string
+        default: ''
+      benchmark-scale:
+        description: 'Comma-separated replica counts for the single-tool matrix under benchmarks/tools/, e.g. "1,4,16". Each level runs the whole matrix K times concurrently against the staged inputs, after the workflows if any, writing metrics to results/tool-matrix/x<K>. Empty disables.'
+        type: string
+        default: ''
 
 env:
   GCP_PROJECT: anvil-and-terra-development
@@ -88,15 +128,32 @@ jobs:
             "https://${GITHUB_ACTOR}:${{ secrets.GIT_TOKEN }}@github.com/${{ github.repository }}.git" \
             /tmp/main-clone
 
-      # Temporarily tracking `dev`, not `anvil`: the quote-escaping fix for
-      # launch_vm.sh's generated cloud-init script has landed on `dev` but
-      # not yet on `anvil`, and more changes may follow while this is being
-      # shaken out. Switch back to `anvil` once the fix is merged there.
-      - name: Checkout galaxy-k8s-boot (dev branch)
+      # The same source is used twice: this checkout supplies the copy of
+      # bin/launch_vm.sh that runs on the runner, and the VM's own
+      # ansible-pull clones it again (--git-repo/--git-branch below), which
+      # is where the values files named in inputs.values-files are read
+      # from. They must therefore exist on that ref - a file written on the
+      # runner would never reach the VM.
+      - name: Resolve galaxy-k8s-boot source
+        id: k8s-boot
+        env:
+          SOURCE: ${{ inputs.k8s-boot }}
+        run: |
+          case "$SOURCE" in
+            */*@?*) ;;
+            *) echo "::error::k8s-boot must be owner/repo@ref, got '$SOURCE'"; exit 1 ;;
+          esac
+          {
+            echo "repo=${SOURCE%@*}"
+            echo "ref=${SOURCE##*@}"
+          } >> "$GITHUB_OUTPUT"
+          echo "galaxy-k8s-boot: ${SOURCE%@*} @ ${SOURCE##*@}"
+
+      - name: Checkout galaxy-k8s-boot
         uses: actions/checkout@v4
         with:
-          repository: galaxyproject/galaxy-k8s-boot
-          ref: dev
+          repository: ${{ steps.k8s-boot.outputs.repo }}
+          ref: ${{ steps.k8s-boot.outputs.ref }}
           path: galaxy-k8s-boot
 
       - name: Authenticate to Google Cloud
@@ -108,13 +165,13 @@ jobs:
       - name: Set up Cloud SDK
         uses: google-github-actions/setup-gcloud@v2
 
-      # inputs.* is only populated for workflow_dispatch - a schedule
-      # trigger sees an empty inputs context, so every reference below
-      # falls back to that input's own declared default (`|| '...'`),
-      # keeping a scheduled run identical to an un-overridden manual one.
+      # On a workflow_call every input is populated (the declared default
+      # fills in whatever the caller omits), so no `|| default` fallback is
+      # needed here. The ones further down predate this file and are
+      # harmless.
       - name: Set instance name
         id: instance
-        run: echo "name=${{ inputs.instance-name || 'anvil-test-ci' }}-$(date -u +'%y%m%d-%H%M%S')" >> "$GITHUB_OUTPUT"
+        run: echo "name=${{ inputs.instance-name }}-$(date -u +'%y%m%d-%H%M%S')" >> "$GITHUB_OUTPUT"
 
       - name: Generate ephemeral SSH key for the VM
         id: ssh-key
@@ -125,15 +182,17 @@ jobs:
             echo "private-key-path=$RUNNER_TEMP/anvil-ci-key"
           } >> "$GITHUB_OUTPUT"
 
+      # The flag values discussed below are this workflow's input defaults,
+      # i.e. the nightly configuration; a caller overrides them per
+      # experiment without changing anything else about the run.
+      #
       # --ephemeral-only: no persistent disks, matching the old "fresh cluster
       # every run" model. Project/zone/image are all galaxy-k8s-boot's own
       # `anvil`-branch defaults (verified against anvil-and-terra-development
-      # directly - see v2_plan.md §4). --git-branch dev is NOT just about
-      # which copy of this script we're running (that's the checkout step
-      # above) - launch_vm.sh's own GIT_BRANCH default is still "anvil"
-      # regardless of which branch's copy of the script executes, so without
-      # this flag the VM's ansible-pull would still pull the (unfixed)
-      # anvil branch. Drop this flag once dev's fix is merged to anvil.
+      # directly). --git-repo/--git-branch are always passed, not just to
+      # match the checkout step above: launch_vm.sh's own GIT_BRANCH default
+      # is "anvil" regardless of which branch's copy of the script executes,
+      # so without them the VM's ansible-pull would pull the anvil branch.
       #
       # -f values/values.yml -f mixins/testing.yml -f mixins/ci-concurrency.yml
       # -f mixins/debug.yml: passing any -f replaces launch_vm.sh's own
@@ -217,14 +276,40 @@ jobs:
       # Galaxy-side change wouldn't reach the billing record even if made.
       - name: Launch Galaxy VM
         working-directory: galaxy-k8s-boot
+        env:
+          VALUES_FILES: ${{ inputs.values-files }}
+          EXTRA_VARS: ${{ inputs.extra-vars }}
+          DISABLE_POSTINSTALL_IMPORTS: ${{ inputs.disable-postinstall-imports }}
+          EXPERIMENT_LABEL: ${{ inputs.experiment-label }}
         run: |
+          # Word-split on purpose: both are space-separated lists.
+          VALUES_ARGS=()
+          for f in $VALUES_FILES; do
+            VALUES_ARGS+=(-f "$f")
+          done
+          EXTRA_ARGS=()
+          for kv in $EXTRA_VARS; do
+            EXTRA_ARGS+=(--extra-var "$kv")
+          done
+          # --profile '' disables the role's default post-install import
+          # profile (see mixins/anvil-test.yml in galaxy-k8s-boot for why the
+          # warm-pool image needs that).
+          if [ "$DISABLE_POSTINSTALL_IMPORTS" = "true" ]; then
+            EXTRA_ARGS+=(--profile '')
+          fi
+          LABELS="managed-by=galaxy-tests-ci,github-run-id=${{ github.run_id }}"
+          if [ -n "$EXPERIMENT_LABEL" ]; then
+            LABELS="$LABELS,experiment=$EXPERIMENT_LABEL"
+          fi
           bin/launch_vm.sh \
             --ephemeral-only \
-            --boot-disk-size 200GB \
-            --git-branch dev \
-            -f values/values.yml -f mixins/testing.yml -f mixins/ci-concurrency.yml -f mixins/debug.yml \
-            -m t2d-standard-16 \
-            --labels "managed-by=galaxy-tests-ci,github-run-id=${{ github.run_id }}" \
+            --boot-disk-size "${{ inputs.boot-disk-size }}" \
+            --git-repo "https://github.com/${{ steps.k8s-boot.outputs.repo }}.git" \
+            --git-branch "${{ steps.k8s-boot.outputs.ref }}" \
+            "${VALUES_ARGS[@]}" \
+            -m "${{ inputs.machine-type }}" \
+            --labels "$LABELS" \
+            "${EXTRA_ARGS[@]}" \
             -k "${{ steps.ssh-key.outputs.public-key }}" \
             "${{ steps.instance.outputs.name }}"
 
@@ -429,9 +514,11 @@ jobs:
       # ingress-nginx is that edge - hostNetwork on the VM's own port 80,
       # the socket the runner actually connects to. A request present at
       # the ingress and absent internally, or a connection the runner
-      # attempted that appears in neither, is the distinction §A5 Theory 2
-      # turns on and the saved evidence has never had.
-      # §A5 Theory 2. Every counter the harness saves today is the
+      # attempted that appears in neither, is the distinction between a
+      # connection lost on the way and one refused at the VM.
+      #
+      # The VM's own network-admission counters close the remaining gap.
+      # Every counter the harness saves today is the
       # runner's, and a runner cannot tell a SYN that was dropped on the
       # way to the VM from one the VM itself declined - both look like an
       # unanswered handshake. The VM's own counters can: SynRecv,
@@ -488,8 +575,16 @@ jobs:
           stream_pod_logs deployment/galaxy-job-0 logs/galaxy-job.log &
           stream_pod_logs deployment/galaxy-nginx logs/galaxy-nginx.log &
           stream_pod_logs daemonset/ingress-nginx-controller logs/ingress-nginx.log ingress-nginx &
-          stream_pod_logs deployment/rainstone-collector logs/rainstone-collector.log &
-          stream_pod_logs deployment/rainstone-web logs/rainstone-web.log &
+          # Rainstone is deployed by some galaxy-k8s-boot refs (dev) and not
+          # others (the warm-pool test branch). Skip rather than retry a
+          # "not found" every two seconds for the rest of the run.
+          for d in rainstone-collector rainstone-web; do
+            if kubectl get deployment -n galaxy "$d" >/dev/null 2>&1; then
+              stream_pod_logs "deployment/$d" "logs/$d.log" &
+            else
+              echo "No $d deployment in the galaxy namespace - not capturing its log"
+            fi
+          done
           disown -a
 
       # Stdlib only, same as "Generate deploy-stage timing data" above.
@@ -507,7 +602,7 @@ jobs:
           python-version: '3.12'
 
       - name: Install reporting dependencies
-        run: python -m pip install matplotlib jinja2 pyyaml
+        run: python -m pip install matplotlib jinja2 pyyaml bioblend
 
       - name: Record deploy timing
         working-directory: /tmp/main-clone
@@ -529,7 +624,7 @@ jobs:
       # Assertion libraries belong to the test client, independently of Planemo.
       # extended-assertions includes BAM/image support; HDF5 needs h5py explicitly.
       - name: Install galaxy-tool-test
-        if: ${{ inputs.run-tests || github.event_name == 'schedule' }}
+        if: ${{ inputs.run-tests }}
         run: |
           python -m pip install \
             "galaxy-util @ git+https://github.com/galaxyproject/galaxy.git@7d57d184f1917918d13416dd41a8699e3e5afc9c#subdirectory=packages/util" \
@@ -546,7 +641,7 @@ jobs:
       # Planemo's published Galaxy dependencies differ from the source-pinned
       # test client. Keep the renderer isolated and check its CLI before tests.
       - name: Install and check report renderer
-        if: ${{ inputs.run-tests || github.event_name == 'schedule' }}
+        if: ${{ inputs.run-tests }}
         run: |
           python -m venv "$RUNNER_TEMP/planemo-report"
           "$RUNNER_TEMP/planemo-report/bin/python" -m pip install 'planemo==0.75.47'
@@ -589,7 +684,7 @@ jobs:
       # run - but the resolved state is echoed into logs/ so a run's results
       # can always be traced back to which sources were actually available.
       - name: Fetch Galaxy test-data for client-side fallback
-        if: ${{ inputs.run-tests || github.event_name == 'schedule' }}
+        if: ${{ inputs.run-tests }}
         run: |
           mkdir -p logs
           GALAXY_URL="http://${{ steps.vm-ip.outputs.ip }}/galaxy/"
@@ -645,7 +740,7 @@ jobs:
       # then fetch/create their API key via bioblend (what `abm galaxy user
       # key` itself calls under the hood).
       - name: Create real API key
-        if: ${{ inputs.run-tests || github.event_name == 'schedule' }}
+        if: ${{ inputs.run-tests || inputs.benchmark-experiment != '' || inputs.benchmark-scale != '' }}
         id: api-key
         run: |
           curl -fsSL "http://${{ steps.vm-ip.outputs.ip }}/galaxy/" > /dev/null
@@ -660,6 +755,37 @@ jobs:
           ")
           echo "::add-mask::$KEY"
           echo "key=$KEY" >> "$GITHUB_OUTPUT"
+
+      # Warm VM pool settings for the GCP Batch runner, saved through the
+      # Admin panel extension's form API (galaxy-k8s-boot's
+      # mixins/anvil-test.yml declares the form; the runner resolves each key
+      # as destination param, then saved admin value, then runner-level
+      # value, so a value saved here beats job_conf.yml). Saved values apply
+      # to VMs provisioned after the save, which is why this runs before any
+      # tool job exists. Uses the real admin key minted above: the bootstrap
+      # key authenticates as a virtual user with no id to record the save
+      # against. Fatal on failure - an experiment whose premise did not
+      # apply is not worth the hours that follow.
+      - name: Apply GCP Batch pool settings
+        if: ${{ (inputs.run-tests || inputs.benchmark-experiment != '' || inputs.benchmark-scale != '') && inputs.batch-pool-settings != '' }}
+        env:
+          GALAXY_URL: http://${{ steps.vm-ip.outputs.ip }}/galaxy/
+          KEY: ${{ steps.api-key.outputs.key }}
+          SETTINGS: ${{ inputs.batch-pool-settings }}
+        run: |
+          printf '%s' "$SETTINGS" | python3 -c 'import json, sys; json.load(sys.stdin)' \
+            || { echo "::error::batch-pool-settings is not valid JSON: $SETTINGS"; exit 1; }
+          curl -sS --fail-with-body -X PUT \
+            -H "x-api-key: $KEY" -H "Content-Type: application/json" \
+            --data "$SETTINGS" \
+            "${GALAXY_URL}api/admin/extensions/anvil/items/batch/form" \
+            | python3 -c "
+          import json, sys
+          form = json.load(sys.stdin)
+          print(form.get('message', ''))
+          for entry in form.get('inputs', []):
+              print(f\"  {entry['name']} = {entry.get('value')}\")
+          "
 
       # Five selection modes, in priority order:
       #   1. Scheduled run: always the curated tool IDs pinned in
@@ -689,9 +815,7 @@ jobs:
       #   4. test-page-size != 0: existing deterministic pagination through
       #      the full toolset, in whatever order the server returns it.
       #   5. none of the above: -t defaults to ALL_TOOLS, one process tests
-      #      everything the "cloud" toolset loaded via CVMFS at startup -
-      #      see v2_plan.md §2 step 7. No chunk selection needed either,
-      #      per §5.
+      #      everything the "cloud" toolset loaded via CVMFS at startup.
       #
       # Modes 1, 2 and 3 all end up with a plain list of tool IDs to test
       # individually rather than one single galaxy-tool-test invocation:
@@ -720,8 +844,164 @@ jobs:
       # largest single loss on several runs, and the client records only its
       # own exception, so neither side of the socket is visible after the
       # fact. Sampled rather than streamed - these are counters, not events.
+      # ----- realistic-workload benchmark (inputs.benchmark-experiment) -----
+      # The tool tests above exercise every tool on its own tiny test data,
+      # which makes VM provisioning the dominant cost of a Batch job. This
+      # mode runs real IWC workflows on multi-GB inputs through abm (gxabm),
+      # the same harness pulsar-vs-batch and anvil-gpu-benchmarks used, so a
+      # deployment choice can be judged on jobs that run for minutes rather
+      # than seconds. benchmarks/bootstrap.yml stages the histories and
+      # workflows (all from the benchmarking-inputs bucket); the experiment
+      # file names the workload files and how many runs to make.
+      - name: Install abm
+        if: ${{ inputs.benchmark-experiment != '' || inputs.benchmark-scale != '' }}
+        run: python -m pip install 'gxabm==2.15.0' bioblend pyyaml
+
+      # abm addresses the instance by its Galaxy URL and the real admin key
+      # minted above; the bootstrap key cannot own histories. kube is only
+      # consulted by abm's helm/kubectl commands, which this mode never uses,
+      # but the profile field is required.
+      # The images ship a default per-user disk quota sized for the tool tests
+      # (19.3 GB on the nightly values). Three 2 GB input histories plus the
+      # first aligner outputs exceed it, after which Galaxy pauses every job
+      # as it becomes ready, so every quota is raised to fit the 500 GB disk
+      # before anything is imported. Uses the bootstrap admin key, which the
+      # quota API accepts.
+      - name: Raise disk quota for benchmark data
+        if: ${{ inputs.benchmark-experiment != '' || inputs.benchmark-scale != '' }}
+        env:
+          GALAXY_URL: http://${{ steps.vm-ip.outputs.ip }}/galaxy
+        run: |
+          python - <<'PY'
+          import os
+          from bioblend import galaxy
+          gi = galaxy.GalaxyInstance(url=os.environ["GALAXY_URL"] + "/", key="galaxypassword")
+          for q in gi.quotas.get_quotas():
+              gi.quotas.update_quota(q["id"], amount="400 GB", operation="=")
+              print(q["name"], "->", gi.quotas.show_quota(q["id"])["display_amount"])
+          PY
+
+      - name: Stage benchmark inputs and workflows
+        if: ${{ inputs.benchmark-experiment != '' || inputs.benchmark-scale != '' }}
+        env:
+          GALAXY_URL: http://${{ steps.vm-ip.outputs.ip }}/galaxy
+          KEY: ${{ steps.api-key.outputs.key }}
+        run: |
+          abm config create anvil --url "$GALAXY_URL" --key "$KEY" --kube "$HOME/.kube/config" > /dev/null
+          abm config bootstrap anvil benchmarks/bootstrap.yml
+
+      # One `abm benchmark run` per workload file, all at once, repeated for
+      # the experiment's `runs` count: the workloads are independent and
+      # Batch scales out, so a wave takes about as long as its slowest
+      # workflow, and on a single-node deployment the concurrency is exactly
+      # the load being measured. abm waits for each invocation and then
+      # records every job's API record and job_metrics under
+      # metrics/<experiment name>/. continue-on-error so a failed workflow
+      # still leaves its metrics, logs and cost estimate; timeout-minutes
+      # keeps the teardown steps inside the job's 330-minute cap.
+      - name: Run benchmark workflows
+        if: ${{ inputs.benchmark-experiment != '' }}
+        id: benchmark
+        continue-on-error: true
+        timeout-minutes: 240
+        env:
+          EXPERIMENT_FILE: ${{ inputs.benchmark-experiment }}
+        run: |
+          mkdir -p results logs
+          NAME=$(python -c 'import sys, yaml; print(yaml.safe_load(open(sys.argv[1]))["name"])' "$EXPERIMENT_FILE")
+          RUNS=$(python -c 'import sys, yaml; print(int(yaml.safe_load(open(sys.argv[1])).get("runs", 1)))' "$EXPERIMENT_FILE")
+          mapfile -t CONFS < <(python -c 'import sys, yaml; print("\n".join(yaml.safe_load(open(sys.argv[1]))["benchmark_confs"]))' "$EXPERIMENT_FILE")
+          echo "experiment=$NAME" >> "$GITHUB_OUTPUT"
+          echo "Experiment $NAME: ${#CONFS[@]} workload(s) x $RUNS run(s)"
+          status=0
+          for n in $(seq 1 "$RUNS"); do
+            echo "[$(date -u +%FT%TZ)] run $n: launching ${CONFS[*]}"
+            pids=()
+            for conf in "${CONFS[@]}"; do
+              label="$(basename "$conf" .yml)"
+              abm anvil benchmark run "$conf" -p "$n anvil" -e "$NAME" > "logs/benchmark-$label-run$n.log" 2>&1 &
+              pids+=($!)
+            done
+            for p in "${pids[@]}"; do
+              wait "$p" || status=1
+            done
+            echo "[$(date -u +%FT%TZ)] run $n: complete (status so far $status)"
+          done
+          for label in "${CONFS[@]}"; do
+            l="$(basename "$label" .yml)"
+            echo "===== logs/benchmark-$l-run1.log (tail)"; tail -n 20 "logs/benchmark-$l-run1.log" || true
+          done
+          [ -d "metrics/$NAME" ] && cp -r "metrics/$NAME" results/benchmark-metrics
+          [ -d "invocations/$NAME" ] && cp -r "invocations/$NAME" results/benchmark-invocations
+          exit $status
+
+      # Single-tool matrix at increasing concurrency. anvil_tool_matrix.py
+      # submits every entry of benchmarks/tools/*.yml as soon as its inputs
+      # exist, K replicas at once (one history each), so K is the number of
+      # simultaneous users the deployment is asked to serve, and the levels
+      # run in turn so each level's queue waits and VM counts are its own.
+      # Every job's record and job_metrics land in results/tool-matrix/x<K>,
+      # the same per-job shape abm writes, and the level's histories are then
+      # purged so its outputs (about 25 GB of BAM per replica) do not fill
+      # the head node's disk. !cancelled() so the matrix still runs when a
+      # workflow above failed (the two measure different things) but never
+      # starts on a cancelled run, where it would outlive the cleanup steps.
+      - name: Run tool matrix
+        if: ${{ !cancelled() && inputs.benchmark-scale != '' && steps.api-key.outcome == 'success' }}
+        id: tool-matrix
+        continue-on-error: true
+        timeout-minutes: 280
+        env:
+          GALAXY_URL: http://${{ steps.vm-ip.outputs.ip }}/galaxy
+          GALAXY_API_KEY: ${{ steps.api-key.outputs.key }}
+          SCALE: ${{ inputs.benchmark-scale }}
+        run: |
+          set -o pipefail
+          mkdir -p results/tool-matrix logs
+          # Informational: an entry whose tool is missing on this image is
+          # reported here and again as a submit failure in the metrics.
+          python .github/scripts/anvil_tool_matrix.py validate benchmarks/tools/*.yml 2>&1 | tee logs/tool-matrix-validate.log || true
+          # Each level gets the time left in this step minus a margin, so the
+          # last level stops waiting, records every finished job and purges
+          # its histories before the step timeout would discard all of it.
+          step_start=$(date +%s)
+          step_budget=$(( 280 * 60 - 15 * 60 ))
+          status=0
+          for k in $(echo "$SCALE" | tr ',' ' '); do
+            remaining=$(( step_budget - ( $(date +%s) - step_start ) ))
+            if [ "$remaining" -lt 600 ]; then
+              echo "::warning::Skipping tool matrix x$k: only ${remaining}s of the step budget left"
+              status=1
+              continue
+            fi
+            echo "[$(date -u +%FT%TZ)] tool matrix x$k (timeout ${remaining}s)"
+            python .github/scripts/anvil_tool_matrix.py run benchmarks/tools/*.yml \
+              --replicas "$k" --run-label "matrix-x$k" --history-prefix "matrix-x$k" \
+              --output-dir "results/tool-matrix/x$k" --purge-histories --timeout "$remaining" \
+              2>&1 | tee "logs/tool-matrix-x$k.log" || status=1
+          done
+          exit $status
+
+      - name: Summarize tool matrix scaling
+        if: ${{ !cancelled() && inputs.benchmark-scale != '' }}
+        run: |
+          if [ -d results/tool-matrix ]; then
+            python .github/scripts/anvil_matrix_scaling.py results/tool-matrix results/tool-matrix-summary.json
+          else
+            echo "::warning::No tool-matrix results were written (see logs/tool-matrix-*.log in the artifact)"
+          fi
+
+      - name: Summarize benchmark results
+        if: ${{ !cancelled() && inputs.benchmark-experiment != '' }}
+        run: |
+          if [ -d results/benchmark-metrics ]; then
+            python .github/scripts/anvil_benchmark_summary.py results/benchmark-metrics results/benchmark-summary.json
+          else
+            echo "::warning::No benchmark metrics were written (see logs/benchmark-*.log in the artifact)"
+          fi
+
       - name: Start runner socket-state sampling
-        if: ${{ inputs.run-tests || github.event_name == 'schedule' }}
+        if: ${{ inputs.run-tests }}
         continue-on-error: true
         env:
           VM_IP: ${{ steps.vm-ip.outputs.ip }}
@@ -807,7 +1087,7 @@ jobs:
           sample_sockets &
           disown -a
 
-      # §A5: the counters above say a handshake failed, but not whether the
+      # The counters above say a handshake failed, but not whether the
       # path itself was failing at that moment or only this client's
       # connections were. A probe on the same runner, to the same VM, in
       # the same minutes, under the same load, separates those - and it is
@@ -826,7 +1106,7 @@ jobs:
       # heterogeneous. If bad nights track particular addresses, that is
       # the answer on its own, and it costs two lines to find out.
       - name: Start runner-to-VM path probe
-        if: ${{ inputs.run-tests || github.event_name == 'schedule' }}
+        if: ${{ inputs.run-tests }}
         continue-on-error: true
         run: |
           mkdir -p logs
@@ -851,7 +1131,7 @@ jobs:
           test -s logs/path-probe.log && head -2 logs/path-probe.log
 
       - name: Run tool tests
-        if: ${{ inputs.run-tests || github.event_name == 'schedule' }}
+        if: ${{ inputs.run-tests }}
         continue-on-error: true
         env:
           # Per-test wall-clock ceiling. 900 to match tools-iuc CI's
@@ -1068,7 +1348,7 @@ jobs:
       # usually losing the race). Best-effort, so a hiccup here shouldn't
       # fail the run over metrics completeness.
       - name: Backfill missing GCP Batch job_metrics
-        if: ${{ inputs.run-tests || github.event_name == 'schedule' }}
+        if: ${{ inputs.run-tests }}
         continue-on-error: true
         run: |
           GALAXY_URL="http://${{ steps.vm-ip.outputs.ip }}/galaxy/"
@@ -1096,10 +1376,12 @@ jobs:
       # stays consistent.
       # Scoped to this instance: Galaxy records each Batch job's name as the
       # job's external id, so only Batch jobs that this instance's Galaxy
-      # still lists as queued or running are deleted. Other runs (forks of
-      # this repo, other workflows) share the project and their in-flight
-      # jobs must be left alone. If Galaxy cannot be asked, nothing is
-      # deleted and a warning names the jobs left behind.
+      # still lists as queued or running are deleted. The earlier form
+      # deleted every active Batch job in the project created after this
+      # run's deploy start, which destroyed the jobs of other runs deploying
+      # in the same window (2026-11-09: three finishing runs killed level
+      # one of two concurrent tool-matrix runs). If Galaxy cannot be asked,
+      # nothing is deleted and a warning names the jobs left behind.
       - name: Clean up orphaned GCP Batch jobs
         if: always()
         continue-on-error: true
@@ -1115,7 +1397,10 @@ jobs:
             echo "No active GCP Batch jobs created since this run started."
             exit 0
           fi
-          OURS=$(curl -fsS --max-time 60 -H "x-api-key: $KEY" \
+          # In a header, not the query string: the ingress log that would
+          # otherwise record the key is published with the reports. Deploy-only
+          # runs mint no key, so fall back to the deployment's bootstrap key.
+          OURS=$(curl -fsS --max-time 60 -H "x-api-key: ${KEY:-galaxypassword}" \
               "$GALAXY_URL/api/jobs?view=collection&limit=5000" 2>/dev/null \
             | python3 -c 'import json,sys
           for j in json.load(sys.stdin):
@@ -1137,7 +1422,7 @@ jobs:
 
       # Preserve raw test evidence independently of rendering or earlier failures.
       - name: Save raw results under reports/anvil
-        if: ${{ always() && (inputs.run-tests || github.event_name == 'schedule') }}
+        if: ${{ always() && inputs.run-tests }}
         working-directory: /tmp/main-clone
         run: |
           SRC="${{ github.workspace }}/results/results.json"
@@ -1148,7 +1433,7 @@ jobs:
           fi
 
       - name: Build HTML/xunit report
-        if: ${{ inputs.run-tests || github.event_name == 'schedule' }}
+        if: ${{ inputs.run-tests }}
         run: |
           "$RUNNER_TEMP/planemo-report/bin/planemo" test_reports results/results.json \
             --test_output results/results.html \
@@ -1210,7 +1495,7 @@ jobs:
       # out, and the timeline it has been flushing all run is what gets
       # lined up against the test failures.
       - name: Collect runner-to-VM path probe
-        if: ${{ inputs.run-tests || github.event_name == 'schedule' }}
+        if: ${{ inputs.run-tests }}
         continue-on-error: true
         run: |
           pkill -TERM -f anvil_egress_probe.py || echo "probe was not running"
@@ -1275,7 +1560,7 @@ jobs:
       # Pages serves) - removed again right after, see "Remove redundant
       # results.html copy".
       - name: Save HTML report under reports/anvil
-        if: ${{ inputs.run-tests || github.event_name == 'schedule' }}
+        if: ${{ inputs.run-tests }}
         working-directory: /tmp/main-clone
         run: |
           DIR="reports/anvil/tool-tests/${{ steps.instance.outputs.name }}"
@@ -1296,7 +1581,7 @@ jobs:
       # for an excluded-tool-ids.txt entry; a pin in neither is simply gone.
       # Separating those needs both lists, so both are kept.
       - name: Save the instance's tool inventories
-        if: ${{ inputs.run-tests || github.event_name == 'schedule' }}
+        if: ${{ inputs.run-tests }}
         working-directory: /tmp/main-clone
         env:
           KEY: ${{ steps.api-key.outputs.key }}
@@ -1325,7 +1610,7 @@ jobs:
             echo "Could not fetch the installed tool list - leaving the committed copy as is"
           fi
 
-      # outstanding.md #8, "The VM is deleted at run end": the empty-output
+      # The VM is deleted at run end, and the empty-output
       # investigation needed a live instance twice and didn't have one -
       # this converts that one-off, by-hand sampling into a standing
       # per-run artifact. Has to run here, before "Delete VM" - the DB
@@ -1335,7 +1620,7 @@ jobs:
       # hundreds of datasets) in case something's unexpectedly slow;
       # continue-on-error since this is diagnostic, not core to the run.
       - name: Collect failed-output diagnostics before teardown
-        if: ${{ inputs.run-tests || github.event_name == 'schedule' }}
+        if: ${{ inputs.run-tests }}
         continue-on-error: true
         timeout-minutes: 25
         working-directory: /tmp/main-clone
@@ -1354,7 +1639,7 @@ jobs:
       # run, and re-derives every historical run's trace too, not just this
       # one (see anvil_generate_parallelism_data.py's docstring).
       - name: Generate job-parallelism trace data
-        if: ${{ inputs.run-tests || github.event_name == 'schedule' }}
+        if: ${{ inputs.run-tests }}
         working-directory: /tmp/main-clone
         run: python "${{ github.workspace }}/.github/scripts/anvil_generate_parallelism_data.py"
 
@@ -1362,7 +1647,7 @@ jobs:
       # per-GCP-Batch-job runtime/resource records for the "Job runtimes"
       # Gantt chart, instead of a concurrency step function.
       - name: Generate GCP Batch job runtime data
-        if: ${{ inputs.run-tests || github.event_name == 'schedule' }}
+        if: ${{ inputs.run-tests }}
         working-directory: /tmp/main-clone
         run: python "${{ github.workspace }}/.github/scripts/anvil_generate_job_runtime_data.py"
 
@@ -1371,7 +1656,7 @@ jobs:
       # reach. Also copies each run's results.html into docs/tool-tests/,
       # which the README step below links to directly.
       - name: Generate tool x run raster data
-        if: ${{ inputs.run-tests || github.event_name == 'schedule' }}
+        if: ${{ inputs.run-tests }}
         working-directory: /tmp/main-clone
         run: python "${{ github.workspace }}/.github/scripts/anvil_generate_raster_data.py"
 
@@ -1380,14 +1665,14 @@ jobs:
       # docs/). This copy was only ever a relay for that step to read from -
       # committing both was a byte-identical duplicate every run.
       - name: Remove redundant results.html copy
-        if: ${{ inputs.run-tests || github.event_name == 'schedule' }}
+        if: ${{ inputs.run-tests }}
         working-directory: /tmp/main-clone
         run: rm -f "reports/anvil/tool-tests/${{ steps.instance.outputs.name }}/results.html"
 
       # Reads docs/raster-data/{manifest,matrix}.json and per-run
       # detail.json written by the step above - must run after it.
       - name: Generate results-brief incident analysis data
-        if: ${{ inputs.run-tests || github.event_name == 'schedule' }}
+        if: ${{ inputs.run-tests }}
         working-directory: /tmp/main-clone
         run: python "${{ github.workspace }}/.github/scripts/anvil_generate_analysis_data.py"
 
@@ -1398,7 +1683,7 @@ jobs:
       # or classification itself. Best-effort: an LLM/API hiccup shouldn't
       # fail the whole run over what's an advisory summary, not source data.
       - name: Generate LLM summary for results-brief page
-        if: ${{ inputs.run-tests || github.event_name == 'schedule' }}
+        if: ${{ inputs.run-tests }}
         continue-on-error: true
         working-directory: /tmp/main-clone
         env:
@@ -1406,7 +1691,7 @@ jobs:
         run: python "${{ github.workspace }}/.github/scripts/anvil_generate_brief_summary.py"
 
       - name: Update reports/anvil/README.md
-        if: ${{ inputs.run-tests || github.event_name == 'schedule' }}
+        if: ${{ inputs.run-tests }}
         working-directory: /tmp/main-clone
         run: |
           RUN_HTML_URL="https://anvilproject.github.io/galaxy-tests/tool-tests/${{ steps.instance.outputs.name }}/results.html"
@@ -1426,7 +1711,22 @@ jobs:
           DEPLOY_START_EPOCH: ${{ steps.deploy-start.outputs.epoch }}
           RAINSTONE_API_URL: http://${{ steps.vm-ip.outputs.ip }}/galaxy/costs/api
           GITHUB_RUN_ID: ${{ github.run_id }}
+          # The script polls Rainstone for up to 600 s until it reports the
+          # run's job coverage complete. A deploy-only run has no jobs, so
+          # that state never arrives and the full wait is dead time (observed
+          # on run 42264700280); 30 s is enough to record the VM's own cost.
+          RAINSTONE_WAIT_SECONDS: ${{ (inputs.run-tests || inputs.benchmark-experiment != '' || inputs.benchmark-scale != '') && '600' || '30' }}
         run: |
+          # Rainstone is not on every galaxy-k8s-boot ref (see the log-capture
+          # step above); without it the script would poll its API for ten
+          # minutes before giving up. Only skip when the cluster is reachable
+          # and demonstrably has no Rainstone - if the kubeconfig never
+          # arrived, fall through and fail the same way as before.
+          if [ -s ~/.kube/config ] && kubectl get namespace galaxy >/dev/null 2>&1 \
+             && ! kubectl get deployment -n galaxy rainstone-collector >/dev/null 2>&1; then
+            echo "No Rainstone deployment on this instance - skipping the cost estimate"
+            exit 0
+          fi
           python "${{ github.workspace }}/.github/scripts/anvil_generate_cost_data.py" \
             "${{ steps.instance.outputs.name }}"
 
@@ -1552,9 +1852,11 @@ jobs:
       # deployments.json/svg/html are already written by that point
       # regardless of inputs.run-tests. All prior report-generation steps
       # above wrote directly into /tmp/main-clone, so this just commits
-      # whatever's there.
+      # whatever's there. inputs.commit-reports false leaves main untouched
+      # (the workflow artifact below still has everything) - for throwaway
+      # experiment runs that should not land in the dashboards.
       - name: Commit and push reports to main
-        if: always()
+        if: ${{ always() && inputs.commit-reports }}
         working-directory: /tmp/main-clone
         run: |
           git config user.email "action@github.com"
@@ -1606,4 +1908,4 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: ./.github/workflows/anvil-cleanup.yaml
+    uses: ./.github/workflows/_anvil-cleanup.yaml

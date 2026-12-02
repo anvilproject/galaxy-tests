@@ -8,8 +8,7 @@ file anvil_generate_raster_data.py reads) - no new capture during the run,
 and works retroactively on every run already committed. This is an
 approximation of concurrency (a job's [create_time, update_time] interval
 includes any time it spent queued, not just actually executing), not a
-direct measurement - see v2_brief.md-adjacent discussion for why a live
-poller would be a more precise follow-up.
+direct measurement; a live poller would be more precise.
 
 Breakpoints are emitted at every job start/end (not sampled at a fixed
 interval), so the trace is exact and a brief dip or spike is never

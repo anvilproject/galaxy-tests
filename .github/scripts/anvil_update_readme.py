@@ -22,7 +22,7 @@ def main(run_id: str, run_html_url: str) -> None:
 
 ## Deployment testing
 
-Weekly, Galaxy is deployed on a single GCE VM via
+Nightly, Galaxy is deployed on a single GCE VM via
 [galaxy-k8s-boot](https://github.com/galaxyproject/galaxy-k8s-boot), with tool
 jobs executed on [GCP Batch](https://cloud.google.com/batch) (small jobs run on
 the VM's own Kubernetes cluster instead - see

@@ -5,8 +5,8 @@ Galaxy's internal nginx, and the byte count served over the *external*
 route the test client itself uses - writing the result to
 reports/anvil/deployments/<run_id>/failed-output-diagnostics.tsv.
 
-Why (outstanding.md #8, "The VM is deleted at run end"): the empty-output
-investigation (#1) needed a live instance twice and didn't have one -
+Why: the VM is deleted at run end, and the empty-output
+investigation needed a live instance twice and didn't have one -
 this run only produced findings because someone happened to keep the VM
 up and sample it by hand. This script is the standing version of that
 one-off sampling, run automatically before every teardown instead of on

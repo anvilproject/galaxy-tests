@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """Measure TCP connect success against one host from wherever this runs.
 
-§A5's open question is where handshakes to the VM are lost. The harness
-can only ever sample one egress - the GitHub runner - so the same probe
-has to be runnable from somewhere else against the same VM to tell a
-path-dependent fault from a VM-side one.
+The nightly run starts it on the runner, alongside the tool tests, to tell
+whether handshakes to the VM fail for every client at that moment or only
+for the harness's own connections.
 
 Deliberately mimics the harness's traffic shape rather than its volume: a
 new connection per request (no keep-alive), many of them, concurrent, all
@@ -12,8 +11,8 @@ to one address and port. That shape is what makes an address-translation
 layer allocate a port per request, and it is what the job-status poll does
 ~63,000 times a run.
 
-Reports connect outcomes separately from request outcomes, because §A5 is
-a connection-establishment failure: a slow or failed *response* is a
+Reports connect outcomes separately from request outcomes, because the fault
+it tracks is a connection-establishment failure: a slow or failed *response* is a
 different fault and should not be counted as the same thing.
 """
 

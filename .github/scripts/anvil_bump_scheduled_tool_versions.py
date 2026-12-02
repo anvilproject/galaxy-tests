@@ -8,7 +8,7 @@ older version while the newly published one, the one that actually changed,
 goes unexercised.
 
 The inventory to bump against is the instance's own `tests_summary` keys, as
-committed by anvil-test.yaml to reports/anvil/testable-tool-ids.txt. The
+committed by the nightly run to reports/anvil/testable-tool-ids.txt. The
 toolshed is deliberately not consulted: it leads the deployed bundle by the
 whole publish chain, so its newest version is routinely one the instance does
 not have yet.

@@ -214,8 +214,7 @@ nav_id: deploy-stages
     overflow-y: auto;
   }
   /* Fixed position - only its content changes on hover, so hovering a
-     chart never shifts anything else on the page (v2_startup_ui.md: the
-     previous floating tooltip was missing this page's styling entirely
+     chart never shifts anything else on the page (the previous floating tooltip was missing this page's styling entirely
      and rendered in normal flow, pushing the next chart down). Height
      comes from .gx-chart-row's align-items:stretch (matches the canvas
      container's actual height) rather than a hardcoded value - a
@@ -329,7 +328,7 @@ nav_id: deploy-stages
   var CHART_H = 320;
   var OTHER_LABEL = "Other tasks";
   var OTHER_COLOR = "#9aa5b1";
-  var AXIS_LABEL_COLOR = "#3d4148"; // darker than the original #58585a - v2_startup_ui.md
+  var AXIS_LABEL_COLOR = "#3d4148"; // darker than the original #58585a
   var FADE_ALPHA = 0.2;
   var FASTER_COLOR = "#2f7a4f";
   var SLOWER_COLOR = "#b5502f";
@@ -352,8 +351,7 @@ nav_id: deploy-stages
     return iso.replace("T", " ");
   }
 
-  // "Aug 15, 12:54" - matches docs/raster.html's window-label format
-  // (v2_startup_ui.md "Improve the run labels").
+  // "Aug 15, 12:54" - matches docs/raster.html's window-label format.
   function fmtShort(iso) {
     var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(iso || "");
     if (!m) return "unknown";
@@ -393,8 +391,7 @@ nav_id: deploy-stages
   }
 
   // Global (not per-run) ranking, so a task's color and stacking position
-  // are the same in every bar regardless of that run's own local mix
-  // (v2_startup_ui.md "Keep segment order stable across every run").
+  // are the same in every bar regardless of that run's own local mix.
   // "Other tasks" is always last if present at all.
   function buildStageOrder(runs) {
     var totals = {};
@@ -420,8 +417,7 @@ nav_id: deploy-stages
   }
 
   // name -> chronological [{run_id, seconds}] - powers the "previous run"
-  // and "median" figures in the tooltip (v2_startup_ui.md "Make stage
-  // regressions more visible"). Runs are assumed oldest-to-newest already.
+  // and "median" figures in the tooltip. Runs are assumed oldest-to-newest already.
   function buildStageSeries(runs) {
     var series = {};
     runs.forEach(function (run) {
@@ -447,7 +443,7 @@ nav_id: deploy-stages
 
   // Ansible task names carry their role as a prefix ("galaxy_k8s_deployment
   // : Helm install Galaxy") - useful in the raw log, just noise here since
-  // every task on this page shares the same role (v2_startup_ui.md).
+  // every task on this page shares the same role.
   function shortStageName(name) {
     return name.replace(/^[\w.]+\s*:\s*/, "");
   }
@@ -477,15 +473,14 @@ nav_id: deploy-stages
 
   // Stage-highlight state (hover + click-to-isolate) and the legend
   // wiring are identical for both charts, so they're built once here and
-  // shared by both draw()/hitTest() implementations below
-  // (v2_startup_ui.md "Identify the colored stages").
+  // shared by both draw()/hitTest() implementations below.
   // Three tiers, highest precedence first: pinnedStage (a canvas segment
   // was clicked - stays until clicked off), isolatedStage (a legend entry
   // was clicked - the pre-existing behavior), hoveredStage (transient
   // mouse-over). Pin and isolate are kept as separate fields rather than
   // one "clicked" slot so clicking a specific run's segment can't
   // accidentally toggle off an unrelated legend isolation that happens to
-  // name the same stage (v2_startup_ui.md).
+  // name the same stage.
   function makeHighlightState(legendEl, redraw) {
     var hoveredStage = null;
     var isolatedStage = null;
@@ -504,7 +499,7 @@ nav_id: deploy-stages
       // hoveredStage is frozen (see setHovered's guard below) for as long
       // as something is isolated/pinned, so it can easily be stale by the
       // time that ends - clear it so active() doesn't fall back to
-      // whatever was hovered right before this click (v2_startup_ui.md).
+      // whatever was hovered right before this click.
       // A genuine live hover repopulates it on the very next mousemove.
       hoveredStage = null;
       applyLegendClass();
@@ -570,7 +565,7 @@ nav_id: deploy-stages
   // total-duration label are drawn at nearly the same height whenever
   // that bar is close to the median - which is most bars, by definition
   // - and dashes were showing through the gaps between letters
-  // otherwise (v2_startup_ui.md "Add a historical reference line").
+  // otherwise.
   function fillTextOpaque(ctx, text, x, y, fontPx) {
     var w = ctx.measureText(text).width;
     var left = ctx.textAlign === "center" ? x - w / 2 : ctx.textAlign === "right" ? x - w : x;
@@ -582,8 +577,7 @@ nav_id: deploy-stages
   }
 
   // Y-axis gridlines + labels, stopping at the actual plotting width
-  // rather than continuing under the right-margin overhang
-  // (v2_startup_ui.md "Keep gridlines subtle...").
+  // rather than continuing under the right-margin overhang.
   function drawAxis(ctx, maxTotal, rightEdge) {
     var niceStep = (function () {
       var steps = [30, 60, 120, 300, 600, 900, 1800, 3600];
@@ -618,8 +612,7 @@ nav_id: deploy-stages
   }
 
   // Subtle dashed reference line at the median total across the runs
-  // currently visible, labeled directly (v2_startup_ui.md "Add a
-  // historical reference line"). Skipped for fewer than 2 samples - the
+  // currently visible, labeled directly. Skipped for fewer than 2 samples - the
   // "median" of one run is that run's own total, which would land the
   // label exactly on top of that bar's own total-duration label. Placed
   // near the left edge rather than the right: the newest (rightmost) bar
@@ -652,8 +645,7 @@ nav_id: deploy-stages
 
   // One bar: stacked segments in the stable global `order`, the x-axis
   // date label, and the total-duration label above the stack (with a
-  // faster/slower-vs-previous annotation for the newest run only -
-  // v2_startup_ui.md "Add total-duration labels").
+  // faster/slower-vs-previous annotation for the newest run only).
   function drawBar(ctx, x, run, order, colors, active, isNewest, prevRun, outlineTarget) {
     var stageByName = {};
     if (run) run.stages.forEach(function (s) { stageByName[s.name] = s; });
@@ -673,7 +665,7 @@ nav_id: deploy-stages
         // The exact segment being hovered, or pinned by a click, gets its
         // own outline - a more precise cue than the stage-wide fade above,
         // matching the raster page's row/column band + exact-cell outline
-        // pattern (v2_startup_ui.md).
+        // pattern.
         if (outlineTarget && outlineTarget.runId === run.run_id && outlineTarget.stageName === name) {
           ctx.strokeStyle = OUTLINE_COLOR;
           ctx.lineWidth = 2;
@@ -705,7 +697,7 @@ nav_id: deploy-stages
         // Left-aligned from the bar's own edge rather than centered, and
         // on one line: this is the rightmost bar, so any overflow runs
         // into the empty right-margin space instead of the previous
-        // bar's own label (v2_startup_ui.md "Add total-duration labels").
+        // bar's own label.
         var delta = run.total_seconds - prevRun.total_seconds;
         ctx.textAlign = "left";
         ctx.fillStyle = AXIS_LABEL_COLOR;
@@ -713,13 +705,13 @@ nav_id: deploy-stages
         fillTextOpaque(ctx, totalText, x, cursorY - 4, 10);
         var totalWidth = ctx.measureText(totalText).width;
         ctx.fillStyle = delta <= 0 ? FASTER_COLOR : SLOWER_COLOR;
-        // Same size as the median label (v2_startup_ui.md), set explicitly
+        // Same size as the median label, set explicitly
         // since it's otherwise drawn at the 10px size set above for the
         // total-duration text it follows.
         ctx.font = "12px 'Atkinson Hyperlegible', sans-serif";
         // Explicit gap rather than relying on " · " alone for spacing -
         // it read as running into the total when the two colors sit
-        // right next to each other (v2_startup_ui.md).
+        // right next to each other.
         fillTextOpaque(ctx, "· " + fmtDelta(delta) + " from previous", x + totalWidth + 10, cursorY - 4, 12);
       } else {
         ctx.textAlign = "center";
@@ -751,7 +743,7 @@ nav_id: deploy-stages
         var devPct = Math.round(((segment.stage.seconds - med) / med) * 100);
         // Absolute delta first, percent in parens - mirrors the Duration
         // line above ("6m 24s (58% of total)") instead of showing only a
-        // percent (v2_startup_ui.md).
+        // percent.
         html += "<div>" + escapeHtml(fmtDelta(segment.stage.seconds - med)) +
           " (" + (devPct >= 0 ? "+" : "") + devPct + "%)</div>";
       }
@@ -795,8 +787,7 @@ nav_id: deploy-stages
 
   // Clicking a legend entry isolates that stage across every bar
   // (existing behavior) - this renders the matching aggregate summary in
-  // the details panel, since there's no single run/segment to show
-  // (v2_startup_ui.md round 4 "legend click details").
+  // the details panel, since there's no single run/segment to show.
   function legendStatsHtml(stageName, visRuns) {
     var stats = computeStageStats(stageName, visRuns);
     var html = '<div class="gx-chart-details__body">';
@@ -843,7 +834,7 @@ nav_id: deploy-stages
 
   // A fixed-position, fixed-size panel rather than a cursor-following
   // tooltip: only its content changes on hover, so hovering a chart never
-  // shifts the rest of the page (v2_startup_ui.md).
+  // shifts the rest of the page.
   function showDetails(detailsEl, run, segment, series) {
     detailsEl.innerHTML = detailsHtml(run, segment, series);
     detailsEl.classList.add("gx-chart-details--active");
@@ -866,7 +857,7 @@ nav_id: deploy-stages
 
   // Inline "More" toggle for the intro paragraph - a separate fixed div
   // for the older/newer controls below it (in the HTML) never moves when
-  // this opens/closes (v2_startup_ui.md).
+  // this opens/closes.
   function wireMoreToggle(toggleId, textId) {
     var toggle = document.getElementById(toggleId);
     var text = document.getElementById(textId);
@@ -895,8 +886,7 @@ nav_id: deploy-stages
   // The "driver" chart: paginates its own dataset independently, exactly
   // as before. onWindowChange(visibleRuns, windowLabelText) fires after
   // every draw so the aligned Galaxy-startup chart can mirror its exact
-  // run positions (v2_startup_ui.md "Use the chart width more
-  // deliberately").
+  // run positions.
   function initDeployChart(idPrefix, runs, onWindowChange) {
     var container = document.getElementById(idPrefix + "-container");
     var canvas = document.getElementById(idPrefix + "-canvas");
@@ -934,7 +924,7 @@ nav_id: deploy-stages
     // The exact segment to outline: whichever is pinned, or - if nothing
     // is pinned - whichever is live under the cursor. Distinct from
     // highlight.active(), which only knows a stage *name* (shared by
-    // every bar), not a specific run instance (v2_startup_ui.md).
+    // every bar), not a specific run instance.
     function outlineTarget() {
       var hit = pinned || hoveredHit;
       if (hit && hit.segment) return { runId: hit.run.run_id, stageName: hit.segment.stage.name };
@@ -949,8 +939,8 @@ nav_id: deploy-stages
       // was hovered right before the click that pinned it. Left alone,
       // outlineTarget() would fall back to it once pinned is cleared,
       // outliving the click that pinned it and reappearing here whenever
-      // a click *elsewhere* (e.g. the other chart) unpins this one
-      // (v2_startup_ui.md). A genuine live hover repopulates it on the
+      // a click *elsewhere* (e.g. the other chart) unpins this one.
+      // A genuine live hover repopulates it on the
       // very next mousemove.
       hoveredHit = null;
       highlight.clearPinned();
@@ -1044,7 +1034,7 @@ nav_id: deploy-stages
     });
     // A segment click pins its details/highlight (clicking it again, or
     // elsewhere, releases it); "See full log" in the details panel is
-    // now the only way to open the log (v2_startup_ui.md).
+    // now the only way to open the log.
     canvas.addEventListener("click", function (evt) {
       var hit = hitTest(evt.clientX, evt.clientY);
       if (!hit || !hit.segment) {
@@ -1085,9 +1075,7 @@ nav_id: deploy-stages
 
   // The "aligned" chart: no independent pagination - it mirrors whatever
   // run positions initDeployChart's onWindowChange reports, drawing a
-  // blank column for any run this dataset has no entry for
-  // (v2_startup_ui.md "Align its bar with the corresponding deployment
-  // position").
+  // blank column for any run this dataset has no entry for.
   function initAlignedChart(idPrefix, runs) {
     var container = document.getElementById(idPrefix + "-container");
     var canvas = document.getElementById(idPrefix + "-canvas");
@@ -1128,8 +1116,8 @@ nav_id: deploy-stages
       // was hovered right before the click that pinned it. Left alone,
       // outlineTarget() would fall back to it once pinned is cleared,
       // outliving the click that pinned it and reappearing here whenever
-      // a click *elsewhere* (e.g. the other chart) unpins this one
-      // (v2_startup_ui.md). A genuine live hover repopulates it on the
+      // a click *elsewhere* (e.g. the other chart) unpins this one.
+      // A genuine live hover repopulates it on the
       // very next mousemove.
       hoveredHit = null;
       highlight.clearPinned();
