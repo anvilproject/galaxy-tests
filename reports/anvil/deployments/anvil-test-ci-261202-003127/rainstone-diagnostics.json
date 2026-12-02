@@ -12,7 +12,7 @@
       "facts": {
         "alembic_revision": "0001",
         "calculation_version": "observed-batch-v1",
-        "latest_revision_at": "2026-11-01T14:49:39.180968+00:00",
+        "latest_revision_at": "2026-12-02T03:21:20.866959+00:00",
         "latest_revision_version": "observed-batch-v1"
       },
       "name": "migration_state",
@@ -27,13 +27,13 @@
           "region": "us-east4",
           "release": "rainstone",
           "resolved_by": "chart values",
-          "resource_uid": "9045548758758757870",
+          "resource_uid": "5843139731778623501",
           "zone": "us-east4-c"
         },
-        "enrollment_uuid": "8559ab5a-c85d-4bff-994f-b8c114115829",
-        "instance_uuid": "f845a8cf-63b9-462e-9f8b-c2a6c593bb19",
+        "enrollment_uuid": "734d492c-4895-4b71-8e9c-e58ab7348b9b",
+        "instance_uuid": "f17cdac6-922d-4e49-81b3-fd3becd85cb3",
         "source_endpoint": "galaxy-postgres-rw:5432/galaxy",
-        "source_version": "64d49ad328d4",
+        "source_version": "b9467a8c12de",
         "tenant": "galaxy-galaxy"
       },
       "name": "instance_identity",
@@ -58,19 +58,19 @@
         ],
         "machine_type": "t2d-standard-16",
         "region": "us-east4",
-        "resource_uid": "9045548758758757870",
+        "resource_uid": "5843139731778623501",
         "runners": [
           "local"
         ],
-        "version": "host-9045548758758757870"
+        "version": "host-5843139731778623501"
       },
       "name": "baseline_policy",
       "status": "pass"
     },
     {
-      "detail": "Baseline assumptions apply from 2026-11-01T12:05:21.509000+00:00 to open.",
+      "detail": "Baseline assumptions apply from 2026-12-02T00:31:30.523000+00:00 to open.",
       "facts": {
-        "effective_from": "2026-11-01T12:05:21.509000+00:00",
+        "effective_from": "2026-12-02T00:31:30.523000+00:00",
         "effective_to": null,
         "saved": true
       },
@@ -78,26 +78,26 @@
       "status": "pass"
     },
     {
-      "detail": "The baseline profile covers 2499 recorded jobs.",
+      "detail": "The baseline profile covers 2623 recorded jobs.",
       "facts": {
-        "covered_jobs": 2499,
+        "covered_jobs": 2623,
         "placements": [
           {
             "covered": false,
             "destination": "gcp_batch",
-            "jobs": 743,
+            "jobs": 805,
             "runner": "gcp_batch"
           },
           {
             "covered": false,
             "destination": "k8s",
-            "jobs": 546,
+            "jobs": 557,
             "runner": "k8s"
           },
           {
             "covered": true,
             "destination": "local",
-            "jobs": 2499,
+            "jobs": 2623,
             "runner": "local"
           }
         ]
@@ -106,22 +106,22 @@
       "status": "pass"
     },
     {
-      "detail": "Active catalog gcp-compute-20261001T131743Z has 450 rates, observed 31 days ago. Across 450 retained rates from all catalog versions, 450 distinct shape, region and purchase-model combinations can be priced.",
+      "detail": "Active catalog gcp-compute-20261101T132620Z has 450 rates, observed 30 days ago. Across 450 retained rates from all catalog versions, 450 distinct shape, region and purchase-model combinations can be priced.",
       "facts": {
-        "active_catalog_id": "gcp-compute-20261001T131743Z",
+        "active_catalog_id": "gcp-compute-20261101T132620Z",
         "active_rate_count": 450,
         "distinct_combinations": 450,
         "feed": {
           "consecutive_failures": 0,
           "error": null,
-          "last_attempt_at": "2026-11-01T12:15:14.543364+00:00",
-          "last_success_at": "2026-11-01T12:15:14.543364+00:00",
+          "last_attempt_at": "2026-12-02T00:42:58.239432+00:00",
+          "last_success_at": "2026-12-02T00:42:58.239432+00:00",
           "status": "healthy"
         },
-        "imported_at": "2026-11-01T12:15:14.181582+00:00",
-        "observed_at": "2026-10-01T13:17:43.447899+00:00",
+        "imported_at": "2026-12-02T00:42:57.886546+00:00",
+        "observed_at": "2026-11-01T13:26:20.510095+00:00",
         "provenance": {
-          "artifact_digest": "9b8c0b1e66e0f68be3396b4083acc34287f09b12eddbc5e919d2fbb28b29131f",
+          "artifact_digest": "2af26951b0103baf6833225c959dae811f44b1f2cc4c6a23c2b97eb6fcf621b9",
           "historical_effective_time_available": true,
           "kind": "official_catalog_api",
           "notes": null,
@@ -147,30 +147,30 @@
         ],
         "retained_rate_count": 450,
         "signature_key_id": "release-202609",
-        "source_age_days": 31
+        "source_age_days": 30
       },
       "name": "price_catalog",
       "status": "warn"
     },
     {
-      "detail": "Source galaxy_db is healthy, last success 16s ago.",
+      "detail": "Source galaxy_db is healthy, last success 35s ago.",
       "facts": {
         "consecutive_failures": 0,
         "cursor": {
           "backfill_ceiling": 8,
           "backfill_id_after": 8,
-          "id_after": 3792,
+          "id_after": 3988,
           "phase": "incremental",
-          "sweep_id_after": 1000,
-          "updated_after": "2026-11-01T14:40:23.933961+00:00"
+          "sweep_id_after": 3000,
+          "updated_after": "2026-12-02T03:20:16.816774+00:00"
         },
         "error_type": null,
-        "lag_seconds": 16,
+        "lag_seconds": 35,
         "metrics": {
           "contract_version": 6,
           "gaps": 0,
           "held_attempts": 0,
-          "observed_at": "2026-11-01T14:49:39.391502+00:00",
+          "observed_at": "2026-12-02T03:32:45.263600+00:00",
           "pending_applied": 0,
           "pending_expired": 0,
           "phase": "incremental",
@@ -184,37 +184,37 @@
       "status": "pass"
     },
     {
-      "detail": "Source galaxy_server is healthy, last success 16s ago.",
+      "detail": "Source galaxy_server is healthy, last success 58s ago.",
       "facts": {
         "consecutive_failures": 0,
         "cursor": {},
         "error_type": null,
-        "lag_seconds": 16,
+        "lag_seconds": 58,
         "metrics": {
           "contract_version": 6,
           "gaps": 0,
           "held_attempts": 0,
           "launch_known": true,
-          "observed_at": "2026-11-01T14:49:47.008678+00:00",
+          "observed_at": "2026-12-02T03:32:32.067336+00:00",
           "pending_applied": 0,
           "pending_expired": 0,
-          "resource_uid": "9045548758758757870"
+          "resource_uid": "5843139731778623501"
         }
       },
       "name": "collection:galaxy_server",
       "status": "pass"
     },
     {
-      "detail": "Source gcp_batch is healthy, last success 3s ago.",
+      "detail": "Source gcp_batch is healthy, last success 22s ago.",
       "facts": {
         "consecutive_failures": 0,
         "cursor": {
           "active_offset": 0,
           "terminal_due": false,
-          "terminal_offset": 605
+          "terminal_offset": 619
         },
         "error_type": null,
-        "lag_seconds": 3,
+        "lag_seconds": 22,
         "metrics": {
           "active_offset": 0,
           "active_targets": 0,
@@ -224,23 +224,23 @@
           "gaps": 0,
           "held_attempts": 0,
           "observed": 25,
-          "observed_at": "2026-11-01T14:49:59.652824+00:00",
+          "observed_at": "2026-12-02T03:33:04.258390+00:00",
           "pending_applied": 0,
           "pending_expired": 0,
           "requests": {
             "batch.jobs.get": {
               "count": 25,
-              "total_ms": 1434.9
+              "total_ms": 1470.2
             },
             "batch.tasks.list": {
               "count": 25,
-              "total_ms": 1249.6
+              "total_ms": 1331.3
             }
           },
-          "targets": 742,
-          "terminal_offset": 605,
+          "targets": 804,
+          "terminal_offset": 619,
           "terminal_sweep_wrapped": false,
-          "terminal_targets": 742,
+          "terminal_targets": 804,
           "unresolved": 0
         }
       },
@@ -248,17 +248,17 @@
       "status": "pass"
     },
     {
-      "detail": "Source kubernetes is healthy, last success 6s ago.",
+      "detail": "Source kubernetes is healthy, last success 23s ago.",
       "facts": {
         "consecutive_failures": 0,
         "cursor": {
           "continue": null,
-          "relisted_at": "2026-11-01T12:15:13.466221+00:00",
-          "resource_version": "74670",
-          "watch_ended_at": "2026-11-01T14:49:59.418773+00:00"
+          "relisted_at": "2026-12-02T00:42:57.196711+00:00",
+          "resource_version": "82596",
+          "watch_ended_at": "2026-12-02T03:33:07.063690+00:00"
         },
         "error_type": null,
-        "lag_seconds": 6,
+        "lag_seconds": 23,
         "metrics": {
           "contract_version": 6,
           "deletions": 0,
@@ -267,7 +267,7 @@
           "held_attempts": 0,
           "mode": "watch",
           "nodes": 1,
-          "observed_at": "2026-11-01T14:49:34.404262+00:00",
+          "observed_at": "2026-12-02T03:32:42.052982+00:00",
           "pending_applied": 0,
           "pending_expired": 0
         }
@@ -278,7 +278,7 @@
     {
       "detail": "Rainstone database is reachable.",
       "facts": {
-        "recorded_at": "2026-11-01T14:45:52.727403+00:00",
+        "recorded_at": "2026-12-02T03:28:41.703303+00:00",
         "recorded_by": "collector",
         "stale": false
       },
@@ -290,9 +290,9 @@
       "facts": {
         "alembic_revision": "0001",
         "calculation_version": "observed-batch-v1",
-        "latest_revision_at": "2026-11-01T14:41:15.613285+00:00",
+        "latest_revision_at": "2026-12-02T03:21:20.866959+00:00",
         "latest_revision_version": "observed-batch-v1",
-        "recorded_at": "2026-11-01T14:45:52.727403+00:00",
+        "recorded_at": "2026-12-02T03:28:41.703303+00:00",
         "recorded_by": "collector",
         "stale": false
       },
@@ -308,15 +308,15 @@
           "region": "us-east4",
           "release": "rainstone",
           "resolved_by": "chart values",
-          "resource_uid": "9045548758758757870",
+          "resource_uid": "5843139731778623501",
           "zone": "us-east4-c"
         },
-        "enrollment_uuid": "8559ab5a-c85d-4bff-994f-b8c114115829",
-        "instance_uuid": "f845a8cf-63b9-462e-9f8b-c2a6c593bb19",
-        "recorded_at": "2026-11-01T14:45:52.727403+00:00",
+        "enrollment_uuid": "734d492c-4895-4b71-8e9c-e58ab7348b9b",
+        "instance_uuid": "f17cdac6-922d-4e49-81b3-fd3becd85cb3",
+        "recorded_at": "2026-12-02T03:28:41.703303+00:00",
         "recorded_by": "collector",
         "source_endpoint": "galaxy-postgres-rw:5432/galaxy",
-        "source_version": "64d49ad328d4",
+        "source_version": "b9467a8c12de",
         "stale": false,
         "tenant": "galaxy-galaxy"
       },
@@ -330,7 +330,7 @@
         "infrastructure_visible": true,
         "owner_label": "default-user",
         "owner_source_id": "1",
-        "recorded_at": "2026-11-01T14:45:52.727403+00:00",
+        "recorded_at": "2026-12-02T03:28:41.703303+00:00",
         "recorded_by": "collector",
         "stale": false
       },
@@ -342,9 +342,9 @@
       "facts": {
         "endpoint": "galaxy-postgres-rw:5432/galaxy",
         "missing": [],
-        "recorded_at": "2026-11-01T14:45:52.727403+00:00",
+        "recorded_at": "2026-12-02T03:28:41.703303+00:00",
         "recorded_by": "collector",
-        "source_version": "64d49ad328d4",
+        "source_version": "b9467a8c12de",
         "stale": false
       },
       "name": "collector:galaxy_source",
@@ -354,7 +354,7 @@
       "detail": "Reads use Galaxy's own application credential. Read-only transactions, allowlisted statements, a statement timeout and a bounded pool are enforced by Rainstone, not by the database: this credential retains Galaxy's write privileges.",
       "facts": {
         "mode": "application-credential",
-        "recorded_at": "2026-11-01T14:45:52.727403+00:00",
+        "recorded_at": "2026-12-02T03:28:41.703303+00:00",
         "recorded_by": "collector",
         "stale": false
       },
@@ -365,7 +365,7 @@
       "detail": "Source evidence: the source's corroborating fingerprint is readable. Enrollment identity lives in Rainstone's own database; this is corroboration, not proof of which database answered.",
       "facts": {
         "fingerprint_status": "present",
-        "recorded_at": "2026-11-01T14:45:52.727403+00:00",
+        "recorded_at": "2026-12-02T03:28:41.703303+00:00",
         "recorded_by": "collector",
         "stale": false
       },
@@ -380,7 +380,7 @@
         "nodes": 1,
         "nodes_with_provider_id": 0,
         "note": "Nodes without a provider ID give no verified VM identity; placement stays qualified.",
-        "recorded_at": "2026-11-01T14:45:52.727403+00:00",
+        "recorded_at": "2026-12-02T03:28:41.703303+00:00",
         "recorded_by": "collector",
         "stale": false
       },
@@ -393,7 +393,7 @@
         "location": "us-east4",
         "probe_result": "ok",
         "project": "anvil-and-terra-development",
-        "recorded_at": "2026-11-01T14:45:52.727403+00:00",
+        "recorded_at": "2026-12-02T03:28:41.703303+00:00",
         "recorded_by": "collector",
         "stale": false
       },
@@ -406,7 +406,7 @@
         "location": "us-east4",
         "probe_result": "ok",
         "project": "anvil-and-terra-development",
-        "recorded_at": "2026-11-01T14:45:52.727403+00:00",
+        "recorded_at": "2026-12-02T03:28:41.703303+00:00",
         "recorded_by": "collector",
         "stale": false
       },
@@ -419,7 +419,7 @@
         "location": "us-east4",
         "probe_result": "ok",
         "project": "anvil-and-terra-development",
-        "recorded_at": "2026-11-01T14:45:52.727403+00:00",
+        "recorded_at": "2026-12-02T03:28:41.703303+00:00",
         "recorded_by": "collector",
         "stale": false
       },
@@ -432,7 +432,7 @@
         "location": "us-east4",
         "probe_result": "ok",
         "project": "anvil-and-terra-development",
-        "recorded_at": "2026-11-01T14:45:52.727403+00:00",
+        "recorded_at": "2026-12-02T03:28:41.703303+00:00",
         "recorded_by": "collector",
         "stale": false
       },
@@ -445,7 +445,7 @@
         "location": "us-east4",
         "probe_result": "ok",
         "project": "anvil-and-terra-development",
-        "recorded_at": "2026-11-01T14:45:52.727403+00:00",
+        "recorded_at": "2026-12-02T03:28:41.703303+00:00",
         "recorded_by": "collector",
         "stale": false
       },
@@ -458,7 +458,7 @@
         "location": "us-east4",
         "probe_result": "ok",
         "project": "anvil-and-terra-development",
-        "recorded_at": "2026-11-01T14:45:52.727403+00:00",
+        "recorded_at": "2026-12-02T03:28:41.703303+00:00",
         "recorded_by": "collector",
         "stale": false
       },
@@ -472,25 +472,25 @@
           "local"
         ],
         "machine_type": "t2d-standard-16",
-        "recorded_at": "2026-11-01T14:45:52.727403+00:00",
+        "recorded_at": "2026-12-02T03:28:41.703303+00:00",
         "recorded_by": "collector",
         "region": "us-east4",
-        "resource_uid": "9045548758758757870",
+        "resource_uid": "5843139731778623501",
         "runners": [
           "local"
         ],
         "stale": false,
-        "version": "host-9045548758758757870"
+        "version": "host-5843139731778623501"
       },
       "name": "collector:baseline_policy",
       "status": "pass"
     },
     {
-      "detail": "Baseline assumptions apply from 2026-11-01T12:05:21.509000+00:00 to open.",
+      "detail": "Baseline assumptions apply from 2026-12-02T00:31:30.523000+00:00 to open.",
       "facts": {
-        "effective_from": "2026-11-01T12:05:21.509000+00:00",
+        "effective_from": "2026-12-02T00:31:30.523000+00:00",
         "effective_to": null,
-        "recorded_at": "2026-11-01T14:45:52.727403+00:00",
+        "recorded_at": "2026-12-02T03:28:41.703303+00:00",
         "recorded_by": "collector",
         "saved": true,
         "stale": false
@@ -499,30 +499,30 @@
       "status": "pass"
     },
     {
-      "detail": "The baseline profile covers 2499 recorded jobs.",
+      "detail": "The baseline profile covers 2623 recorded jobs.",
       "facts": {
-        "covered_jobs": 2499,
+        "covered_jobs": 2623,
         "placements": [
           {
             "covered": false,
             "destination": "gcp_batch",
-            "jobs": 743,
+            "jobs": 805,
             "runner": "gcp_batch"
           },
           {
             "covered": false,
             "destination": "k8s",
-            "jobs": 546,
+            "jobs": 557,
             "runner": "k8s"
           },
           {
             "covered": true,
             "destination": "local",
-            "jobs": 2499,
+            "jobs": 2623,
             "runner": "local"
           }
         ],
-        "recorded_at": "2026-11-01T14:45:52.727403+00:00",
+        "recorded_at": "2026-12-02T03:28:41.703303+00:00",
         "recorded_by": "collector",
         "stale": false
       },
@@ -530,22 +530,22 @@
       "status": "pass"
     },
     {
-      "detail": "Active catalog gcp-compute-20261001T131743Z has 450 rates, observed 31 days ago. Across 450 retained rates from all catalog versions, 450 distinct shape, region and purchase-model combinations can be priced.",
+      "detail": "Active catalog gcp-compute-20261101T132620Z has 450 rates, observed 30 days ago. Across 450 retained rates from all catalog versions, 450 distinct shape, region and purchase-model combinations can be priced.",
       "facts": {
-        "active_catalog_id": "gcp-compute-20261001T131743Z",
+        "active_catalog_id": "gcp-compute-20261101T132620Z",
         "active_rate_count": 450,
         "distinct_combinations": 450,
         "feed": {
           "consecutive_failures": 0,
           "error": null,
-          "last_attempt_at": "2026-11-01T12:15:14.543364+00:00",
-          "last_success_at": "2026-11-01T12:15:14.543364+00:00",
+          "last_attempt_at": "2026-12-02T00:42:58.239432+00:00",
+          "last_success_at": "2026-12-02T00:42:58.239432+00:00",
           "status": "healthy"
         },
-        "imported_at": "2026-11-01T12:15:14.181582+00:00",
-        "observed_at": "2026-10-01T13:17:43.447899+00:00",
+        "imported_at": "2026-12-02T00:42:57.886546+00:00",
+        "observed_at": "2026-11-01T13:26:20.510095+00:00",
         "provenance": {
-          "artifact_digest": "9b8c0b1e66e0f68be3396b4083acc34287f09b12eddbc5e919d2fbb28b29131f",
+          "artifact_digest": "2af26951b0103baf6833225c959dae811f44b1f2cc4c6a23c2b97eb6fcf621b9",
           "historical_effective_time_available": true,
           "kind": "official_catalog_api",
           "notes": null,
@@ -557,7 +557,7 @@
             "https://docs.cloud.google.com/compute/docs/accelerator-optimized-machines"
           ]
         },
-        "recorded_at": "2026-11-01T14:45:52.727403+00:00",
+        "recorded_at": "2026-12-02T03:28:41.703303+00:00",
         "recorded_by": "collector",
         "regions": [
           "us-central1",
@@ -573,40 +573,40 @@
         ],
         "retained_rate_count": 450,
         "signature_key_id": "release-202609",
-        "source_age_days": 31,
+        "source_age_days": 30,
         "stale": false
       },
       "name": "collector:price_catalog",
       "status": "warn"
     },
     {
-      "detail": "Source galaxy_db is healthy, last success 3s ago.",
+      "detail": "Source galaxy_db is healthy, last success 19s ago.",
       "facts": {
         "consecutive_failures": 0,
         "cursor": {
           "backfill_ceiling": 8,
           "backfill_id_after": 8,
-          "id_after": 3792,
+          "id_after": 3988,
           "phase": "incremental",
-          "sweep_id_after": 2000,
-          "updated_after": "2026-11-01T14:40:23.933961+00:00"
+          "sweep_id_after": 3500,
+          "updated_after": "2026-12-02T03:20:16.816774+00:00"
         },
         "error_type": null,
-        "lag_seconds": 3,
+        "lag_seconds": 19,
         "metrics": {
           "contract_version": 6,
           "gaps": 0,
           "held_attempts": 0,
-          "observed_at": "2026-11-01T14:45:38.742486+00:00",
+          "observed_at": "2026-12-02T03:28:12.948376+00:00",
           "pending_applied": 0,
           "pending_expired": 0,
           "phase": "incremental",
-          "reconciled": 1000,
+          "reconciled": 989,
           "replay_overlap_seconds": 300,
           "rows": 10,
           "withdrawn": 4
         },
-        "recorded_at": "2026-11-01T14:45:52.727403+00:00",
+        "recorded_at": "2026-12-02T03:28:41.703303+00:00",
         "recorded_by": "collector",
         "stale": false
       },
@@ -614,23 +614,23 @@
       "status": "pass"
     },
     {
-      "detail": "Source galaxy_server is healthy, last success 3s ago.",
+      "detail": "Source galaxy_server is healthy, last success 10s ago.",
       "facts": {
         "consecutive_failures": 0,
         "cursor": {},
         "error_type": null,
-        "lag_seconds": 3,
+        "lag_seconds": 10,
         "metrics": {
           "contract_version": 6,
           "gaps": 0,
           "held_attempts": 0,
           "launch_known": true,
-          "observed_at": "2026-11-01T14:45:46.272950+00:00",
+          "observed_at": "2026-12-02T03:28:31.287568+00:00",
           "pending_applied": 0,
           "pending_expired": 0,
-          "resource_uid": "9045548758758757870"
+          "resource_uid": "5843139731778623501"
         },
-        "recorded_at": "2026-11-01T14:45:52.727403+00:00",
+        "recorded_at": "2026-12-02T03:28:41.703303+00:00",
         "recorded_by": "collector",
         "stale": false
       },
@@ -638,16 +638,16 @@
       "status": "pass"
     },
     {
-      "detail": "Source gcp_batch is healthy, last success 3s ago.",
+      "detail": "Source gcp_batch is healthy, last success 30s ago.",
       "facts": {
         "consecutive_failures": 0,
         "cursor": {
           "active_offset": 0,
           "terminal_due": false,
-          "terminal_offset": 405
+          "terminal_offset": 394
         },
         "error_type": null,
-        "lag_seconds": 3,
+        "lag_seconds": 30,
         "metrics": {
           "active_offset": 0,
           "active_targets": 0,
@@ -657,26 +657,26 @@
           "gaps": 0,
           "held_attempts": 0,
           "observed": 25,
-          "observed_at": "2026-11-01T14:45:37.480060+00:00",
+          "observed_at": "2026-12-02T03:28:07.528931+00:00",
           "pending_applied": 0,
           "pending_expired": 0,
           "requests": {
             "batch.jobs.get": {
               "count": 25,
-              "total_ms": 1500.1
+              "total_ms": 1574.4
             },
             "batch.tasks.list": {
               "count": 25,
-              "total_ms": 1362.1
+              "total_ms": 1377.4
             }
           },
-          "targets": 742,
-          "terminal_offset": 405,
+          "targets": 804,
+          "terminal_offset": 394,
           "terminal_sweep_wrapped": false,
-          "terminal_targets": 742,
+          "terminal_targets": 804,
           "unresolved": 0
         },
-        "recorded_at": "2026-11-01T14:45:52.727403+00:00",
+        "recorded_at": "2026-12-02T03:28:41.703303+00:00",
         "recorded_by": "collector",
         "stale": false
       },
@@ -684,17 +684,17 @@
       "status": "pass"
     },
     {
-      "detail": "Source kubernetes is healthy, last success 3s ago.",
+      "detail": "Source kubernetes is healthy, last success 9s ago.",
       "facts": {
         "consecutive_failures": 0,
         "cursor": {
           "continue": null,
-          "relisted_at": "2026-11-01T12:15:13.466221+00:00",
-          "resource_version": "73175",
-          "watch_ended_at": "2026-11-01T14:45:49.293456+00:00"
+          "relisted_at": "2026-12-02T00:42:57.196711+00:00",
+          "resource_version": "80914",
+          "watch_ended_at": "2026-12-02T03:28:31.928125+00:00"
         },
         "error_type": null,
-        "lag_seconds": 3,
+        "lag_seconds": 9,
         "metrics": {
           "contract_version": 6,
           "deletions": 0,
@@ -703,11 +703,11 @@
           "held_attempts": 0,
           "mode": "watch",
           "nodes": 1,
-          "observed_at": "2026-11-01T14:45:24.281447+00:00",
+          "observed_at": "2026-12-02T03:28:06.916494+00:00",
           "pending_applied": 0,
           "pending_expired": 0
         },
-        "recorded_at": "2026-11-01T14:45:52.727403+00:00",
+        "recorded_at": "2026-12-02T03:28:41.703303+00:00",
         "recorded_by": "collector",
         "stale": false
       },
@@ -715,10 +715,10 @@
       "status": "pass"
     },
     {
-      "detail": "GCP Batch observation is disabled. (recorded during installation 9297s ago)",
+      "detail": "GCP Batch observation is disabled. (recorded during installation 10238s ago)",
       "facts": {
         "history": true,
-        "recorded_at": "2026-11-01T12:15:08.619696+00:00",
+        "recorded_at": "2026-12-02T00:42:51.758705+00:00",
         "recorded_by": "installation"
       },
       "history": true,
@@ -726,10 +726,10 @@
       "status": "skip"
     },
     {
-      "detail": "No source has reported a collection cycle yet. (recorded during installation 9297s ago)",
+      "detail": "No source has reported a collection cycle yet. (recorded during installation 10238s ago)",
       "facts": {
         "history": true,
-        "recorded_at": "2026-11-01T12:15:08.619696+00:00",
+        "recorded_at": "2026-12-02T00:42:51.758705+00:00",
         "recorded_by": "installation"
       },
       "history": true,
@@ -744,21 +744,21 @@
     "collector:price_catalog",
     "installation:collection"
   ],
-  "generated_at": "2026-11-01T14:50:06.016855+00:00",
+  "generated_at": "2026-12-02T03:33:30.344452+00:00",
   "overall_status": "warn",
   "recorded_reports": [
     {
-      "age_seconds": 253,
+      "age_seconds": 288,
       "context": "collector",
-      "generated_at": "2026-11-01T14:45:52.727403+00:00",
+      "generated_at": "2026-12-02T03:28:41.703303+00:00",
       "kind": "current",
       "overall_status": "warn",
       "stale": false
     },
     {
-      "age_seconds": 9297,
+      "age_seconds": 10238,
       "context": "installation",
-      "generated_at": "2026-11-01T12:15:08.619696+00:00",
+      "generated_at": "2026-12-02T00:42:51.758705+00:00",
       "kind": "history",
       "overall_status": "warn",
       "stale": false
