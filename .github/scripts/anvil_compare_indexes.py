@@ -86,6 +86,30 @@ def freeze(docs_root: Path, out: Path) -> None:
     print(f"Froze {len(views)} runs at {commit[:9]}: {dict(sorted(counts.items()))}")
 
 
+def bucket_views(gen: Path, runs_dir: Path) -> dict[str, set[str]]:
+    """The same view names git_views() reports, as one bucket generation and
+    the per-run records provide them."""
+    views: dict[str, set[str]] = {}
+    for name, path, key in (
+        ("manifest", "raster-data/manifest.json", None),
+        ("analysis", "analysis-data/analysis.json", "runs"),
+        ("deploy_stages", "deploy-data/stages.json", "runs"),
+        ("startup_stages", "deploy-data/galaxy-startup-stages.json", "runs"),
+        ("costs", "cost-data/costs.json", "runs"),
+    ):
+        data = load(gen / path, {} if key else [])
+        for entry in data.get(key, []) if key else data:
+            views.setdefault(entry["run_id"], set()).add(name)
+    for run_id in load(gen / "analysis-data/brief-summary.json", {}).get("summaries", {}):
+        views.setdefault(run_id, set()).add("brief")
+    for run_dir in runs_dir.iterdir() if runs_dir.is_dir() else []:
+        listed = set(load(run_dir / "complete.json", {}).get("files", []))
+        for name, record in RECORD_FILES.items():
+            if name != "brief" and (record in listed or (run_dir / record).is_file()):
+                views.setdefault(run_dir.name, set()).add(name)
+    return views
+
+
 def without(entry: dict | None, *keys: str) -> dict | None:
     return None if entry is None else {k: v for k, v in entry.items() if k not in keys}
 
@@ -178,15 +202,17 @@ def compare(docs_root: Path, gen: Path, runs_dir: Path, baseline: Path | None) -
             elif record.endswith(".json") and load(source) != load(target):
                 report.problem(f"per-run {name}: {run_id}/{record} differs")
 
+    # Checked against the bucket, not git: git keeps losing stage timings
+    # as their logs are pruned, which the bucket is meant to stop.
     if baseline:
-        frozen = load(baseline)["runs"]
-        current = git_views(docs_root)
-        for run_id, views in frozen.items():
-            lost = sorted(set(views) - set(current.get(run_id, [])))
-            if lost:
-                report.problem(f"baseline: {run_id} lost {lost} in the git data itself")
+        present = bucket_views(gen, runs_dir)
+        for run_id, views in load(baseline)["runs"].items():
             if not (runs_dir / run_id / "complete.json").is_file():
                 report.problem(f"baseline: {run_id} is not a complete run in the bucket")
+                continue
+            lost = sorted(set(views) - present.get(run_id, set()))
+            if lost:
+                report.problem(f"baseline: {run_id} has no {lost} in the bucket")
 
     for note in report.notes:
         print(f"note: {note}")

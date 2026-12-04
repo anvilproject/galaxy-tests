@@ -32,6 +32,7 @@ Usage: anvil_reports_bucket.py upload RECORDS_DIR --instance NAME [--source S]
 import argparse
 import gzip
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -114,7 +115,7 @@ def upload(records_dir: Path, instance: str, source: str) -> None:
     print(f"Uploaded {len(run_ids)} run(s) to {prefix}/runs/")
 
 
-def add_reconciliations(reconciliation_dir: Path, instance: str) -> None:
+def add_reconciliations(reconciliation_dir: Path, instance: str) -> int:
     prefix = f"gs://{BUCKET}/{instance}/runs"
     try:
         listing = gcloud("ls", f"{prefix}/*/cost-reconciliation.json", capture=True)
@@ -129,6 +130,7 @@ def add_reconciliations(reconciliation_dir: Path, instance: str) -> None:
             shutil.copy(path, target)
         upload_tree(Path(tmp), f"gs://{BUCKET}/{instance}", RECORD_CACHE)
     print(f"Added {len(new)} reconciliation(s)")
+    return len(new)
 
 
 def load(path: Path, default=None):
@@ -320,7 +322,9 @@ def rebuild(instance: str, work: Path, local_only: Path | None) -> None:
                 "built_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 "runs": len(complete),
             }, f)
-        upload_tree(pointer, f"{prefix}/index", POINTER_CACHE)
+        # Uncompressed: gcloud storage cat, unlike browsers and rsync,
+        # hands back gzip-encoded objects still compressed.
+        rsync_up(pointer, f"{prefix}/index", False, POINTER_CACHE)
     print(f"index/current.json -> {generation}")
     update_latest(instance, runs_dir, complete)
     prune_generations(instance, generation)
@@ -345,7 +349,10 @@ def main() -> None:
     if args.command == "upload":
         upload(args.records_dir, args.instance, args.source)
     elif args.command == "add-reconciliations":
-        add_reconciliations(args.reconciliation_dir, args.instance)
+        added = add_reconciliations(args.reconciliation_dir, args.instance)
+        if os.environ.get("GITHUB_OUTPUT"):
+            with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+                f.write(f"added={added}\n")
     else:
         rebuild(args.instance, args.work, args.local_only)
 
