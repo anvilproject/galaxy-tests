@@ -105,6 +105,42 @@ class DeploymentVersionFactsTest(unittest.TestCase):
                 )
 
 
+class ToolVersionChangeFactsTest(unittest.TestCase):
+    @staticmethod
+    def cell(versions, failed=0, attempted=3):
+        return {"versions": versions, "tests_failed": failed, "tests_errored": 0, "tests_attempted": attempted}
+
+    def test_reports_only_failures_that_arrived_with_a_new_version(self):
+        cell = self.cell
+        matrix = {
+            "runs": ["r1", "r2", "r3"],
+            "cells": {
+                "repos/x/updated_now_failing": {"r1": cell(["1"]), "r3": cell(["2"], failed=3)},
+                "repos/x/same_version_failing": {"r2": cell(["1"]), "r3": cell(["1"], failed=1)},
+                "repos/x/already_failing": {"r2": cell(["1"], failed=1), "r3": cell(["2"], failed=1)},
+                "repos/x/updated_passing": {"r2": cell(["1"]), "r3": cell(["2"])},
+                "repos/x/first_tested": {"r3": cell(["1"], failed=2)},
+            },
+        }
+        self.assertEqual(
+            brief.compute_tool_version_changes(matrix, "r3"),
+            [
+                {
+                    "tool": "updated_now_failing",
+                    "previous_versions": ["1"],
+                    "current_versions": ["2"],
+                    "previous_run_id": "r1",
+                    "tests_failed_or_errored": 3,
+                    "tests_attempted": 3,
+                }
+            ],
+        )
+
+    def test_missing_matrix_or_run_yields_nothing(self):
+        self.assertEqual(brief.compute_tool_version_changes(None, "r1"), [])
+        self.assertEqual(brief.compute_tool_version_changes({"runs": [], "cells": {}}, "r1"), [])
+
+
 class GeminiTextExtractionTest(unittest.TestCase):
     def test_extract_gemini_text_skips_thought_parts(self):
         response = {
