@@ -1,10 +1,3 @@
----
-layout: default
-title: Costs
-description: Estimated GCP cost per CI run, split between the shared deploy node and GCP Batch jobs.
-nav_id: costs
----
-
 <p class="gx-prose">
   What each run costs in GCP compute, and where it goes.
   <button type="button" class="gx-more-toggle" id="gx-costs-more-toggle" aria-expanded="false">More</button>
@@ -431,7 +424,7 @@ nav_id: costs
 
   function loadToolNameMap(runId) {
     if (toolNameMapCache[runId]) return Promise.resolve(toolNameMapCache[runId]);
-    return fetch("job-runtime-data/runs/" + encodeURIComponent(runId) + ".json")
+    return ttData.fetch("job-runtime-data/runs/" + encodeURIComponent(runId) + ".json")
       .then(function (r) { if (!r.ok) throw new Error("not found"); return r.json(); })
       .then(function (data) {
         var map = {};
@@ -449,7 +442,7 @@ nav_id: costs
 
   function loadReconciliation(runId) {
     if (runId in reconciliationCache) return Promise.resolve(reconciliationCache[runId]);
-    return fetch("cost-data/reconciliation/" + encodeURIComponent(runId) + ".json")
+    return ttData.fetch("cost-data/reconciliation/" + encodeURIComponent(runId) + ".json")
       .then(function (r) { if (!r.ok) throw new Error("not found"); return r.json(); })
       .then(function (data) {
         reconciliationCache[runId] = data;
@@ -885,7 +878,7 @@ nav_id: costs
     function fetchDetail(i) {
       var runId = runIds[i];
       return Promise.all([
-        fetch("cost-data/runs/" + encodeURIComponent(runId) + ".json")
+        ttData.fetch("cost-data/runs/" + encodeURIComponent(runId) + ".json")
           .then(function (r) { if (!r.ok) throw new Error("not found"); return r.json(); }),
         loadToolNameMap(runId),
         loadReconciliation(runId)
@@ -1276,7 +1269,7 @@ nav_id: costs
     showRun(idx, -1);
   }
 
-  fetch("cost-data/costs.json")
+  ttData.fetch("cost-data/costs.json")
     .then(function (r) { if (!r.ok) throw new Error("not found"); return r.json(); })
     .then(function (data) {
       var runs = data.runs || [];
