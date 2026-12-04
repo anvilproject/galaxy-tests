@@ -1757,19 +1757,32 @@ jobs:
           NAMESPACE="galaxy"
           RELEASE="rainstone"
           EXCLUDED=(cost_line cost_revision report_generation capability_report installation_record alembic_version)
-          database=(kubectl -n "$NAMESPACE" exec "statefulset/${RELEASE}-postgres" --)
-          dump=(pg_dump -U rainstone -d rainstone --data-only --disable-triggers --no-owner --no-privileges)
+          # A CloudNativePG cluster: its pod's local socket only admits the
+          # postgres superuser (peer auth), not the rainstone owner.
+          PRIMARY="$(kubectl -n "$NAMESPACE" get pod \
+            -l "cnpg.io/cluster=${RELEASE}-postgres,cnpg.io/instanceRole=primary" \
+            -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)"
+          if [ -z "$PRIMARY" ]; then
+            echo "::warning::No primary pod for CNPG cluster ${RELEASE}-postgres - skipping the snapshot"
+            exit 0
+          fi
+          database=(kubectl -n "$NAMESPACE" exec "$PRIMARY" -c postgres --)
+          dump=(pg_dump -U postgres -d rainstone --data-only --disable-triggers --no-owner --no-privileges)
           for table in "${EXCLUDED[@]}"; do dump+=("--exclude-table-data=$table"); done
 
           RAW_SQL="/tmp/rainstone-snapshot.sql"
           captured_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          "${database[@]}" "${dump[@]}" 2>/dev/null > "$RAW_SQL"
+          if ! "${database[@]}" "${dump[@]}" 2>/tmp/rainstone-pg_dump.err > "$RAW_SQL"; then
+            echo "::warning::Rainstone pg_dump failed:"
+            cat /tmp/rainstone-pg_dump.err
+            exit 0
+          fi
           test -s "$RAW_SQL" || { echo "Rainstone pg_dump produced an empty snapshot"; exit 0; }
 
           gzip -c "$RAW_SQL" > "$LOGS_DIR/rainstone-snapshot.sql.gz"
           cp "$LOGS_DIR/rainstone-snapshot.sql.gz" "$DIR/rainstone-snapshot.sql.gz"
 
-          cutoffs="$("${database[@]}" psql -U rainstone -d rainstone -tAc \
+          cutoffs="$("${database[@]}" psql -U postgres -d rainstone -tAc \
             "SELECT coalesce(json_object_agg(source, last_success_at), '{}') FROM ingestion_state" 2>/dev/null || echo '{}')"
           image="$(kubectl -n "$NAMESPACE" get "deploy/${RELEASE}-collector" \
             -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null || true)"
