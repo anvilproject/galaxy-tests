@@ -5,7 +5,58 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ page.title | default: "AnVIL Galaxy Tests" }}</title>
   <meta name="description" content="{{ page.description | default: 'Automated Galaxy deployment and tool-test results for AnVIL.' }}">
-  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="icon" type="image/svg+xml" href="{{ '/favicon.svg' | relative_url }}">
+  <script>
+    // Pages read their data either from the committed docs/*-data/
+    // directories next to them, or (front matter data_source: bucket) from
+    // the reports bucket. There, index files live in one generation named
+    // by <instance>/index/current.json, and per-run files under
+    // <instance>/runs/<run_id>/. Paths stay the git ones; this maps them.
+    window.ttData = (function () {
+      var source = "{{ page.data_source | default: 'git' }}";
+      if (source !== "bucket") {
+        return {
+          fetch: function (path, options) { return fetch(path, options); },
+          href: function (url) { return url; }
+        };
+      }
+      var requested = new URLSearchParams(location.search).get("instance") || "";
+      var instance = /^[a-z0-9-]+$/.test(requested) ? requested : "anvil";
+      var root = "https://storage.googleapis.com/galaxy-tool-tests-reports/" + instance + "/";
+      var perRun = [
+        [/^raster-data\/runs\/([^/]+)\/detail\.json$/, "detail.json"],
+        [/^parallelism-data\/runs\/([^/]+)\.json$/, "parallelism.json"],
+        [/^job-runtime-data\/runs\/([^/]+)\.json$/, "job-runtime.json"],
+        [/^cost-data\/runs\/([^/]+)\.json$/, "cost.json"],
+        [/^cost-data\/reconciliation\/([^/]+)\.json$/, "cost-reconciliation.json"]
+      ];
+      var generation = null;
+      function currentGeneration() {
+        if (!generation) {
+          generation = fetch(root + "index/current.json", { cache: "no-cache" })
+            .then(function (r) { return r.json(); })
+            .then(function (pointer) { return pointer.generation; });
+        }
+        return generation;
+      }
+      return {
+        instance: instance,
+        fetch: function (path, options) {
+          for (var i = 0; i < perRun.length; i++) {
+            var m = path.match(perRun[i][0]);
+            if (m) return fetch(root + "runs/" + m[1] + "/" + perRun[i][1], options);
+          }
+          return currentGeneration().then(function (gen) {
+            return fetch(root + "index/gen/" + gen + "/" + path, options);
+          });
+        },
+        href: function (url) {
+          if (!url || /^[a-z]+:/i.test(url)) return url;
+          return root + url;
+        }
+      };
+    })();
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
@@ -381,6 +432,7 @@
             <h1>{{ page.title | default: "AnVIL Galaxy Tests" }}</h1>
           </div>
           <p>{{ page.description | default: "Automated Galaxy deployment and tool-test results for AnVIL." }}</p>
+          {% if page.data_source == "bucket" %}<p class="gx-data-source">Preview: data read from the reports bucket, for comparison with the <a href="../{{ page.name }}">current page</a>.</p>{% endif %}
         </div>
         <div class="gx-header__nav-group gx-header__nav">
           {% if page.nav_id == 'raster' %}<span class="gx-nav-tab is-active">Tool tests</span>{% else %}<a class="gx-nav-tab" href="raster.html">Tool tests</a>{% endif %}
