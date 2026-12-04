@@ -250,17 +250,30 @@ def build_generation(runs_dir: Path, out: Path, raw: set[str]) -> list[str]:
     return complete
 
 
-def update_latest(instance: str, runs_dir: Path, complete: list[str]) -> None:
-    with_inventory = [r for r in complete if (runs_dir / r / "inventory").is_dir()]
+def run_order(run_id: str) -> tuple[str, str]:
+    # The run id's prefix is a dispatch input, so only its trailing
+    # -YYMMDD-HHMMSS orders runs in time.
+    return (deploy_stages.run_timestamp(run_id) or "", run_id)
+
+
+def newer_inventory(with_inventory: list[str], current: str) -> str | None:
+    """The run whose inventory should replace latest/, if any."""
     if not with_inventory:
-        return
-    newest = max(with_inventory)
+        return None
+    newest = max(with_inventory, key=run_order)
+    if current and run_order(newest) <= run_order(current):
+        return None
+    return newest
+
+
+def update_latest(instance: str, runs_dir: Path, complete: list[str]) -> None:
     prefix = f"gs://{BUCKET}/{instance}/latest"
     try:
         current = json.loads(gcloud("cat", f"{prefix}/source.json", capture=True)).get("run_id", "")
     except subprocess.CalledProcessError:
         current = ""
-    if newest <= current:
+    newest = newer_inventory([r for r in complete if (runs_dir / r / "inventory").is_dir()], current)
+    if newest is None:
         return
     with tempfile.TemporaryDirectory() as tmp:
         latest = Path(tmp)

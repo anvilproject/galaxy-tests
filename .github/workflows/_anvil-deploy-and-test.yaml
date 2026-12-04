@@ -1900,17 +1900,29 @@ jobs:
       # While dashboards move to the reports bucket, each run goes to both
       # git (above) and the bucket. Best-effort until the bucket is the only
       # copy; the publish job below then rebuilds the bucket's indexes.
+      #
+      # The inventory files in the clone are the previously committed ones
+      # unless this run fetched both afresh; attaching stale ones would move
+      # latest/ to this run and hide a streak of failed deploys from the
+      # version bump's staleness check.
       - name: Upload this run to the reports bucket
-        if: ${{ always() && inputs.commit-reports }}
+        if: ${{ always() && inputs.commit-reports && steps.instance.outputs.name != '' }}
         continue-on-error: true
-        working-directory: /tmp/main-clone
+        env:
+          RUN_ID: ${{ steps.instance.outputs.name }}
         run: |
+          if [ ! -d /tmp/main-clone ]; then
+            echo "No report clone - nothing to upload"
+            exit 0
+          fi
+          INVENTORY=()
+          if [ -s "${{ github.workspace }}/logs/testable-tool-ids.txt" ] && [ -s /tmp/installed-tool-ids.txt ]; then
+            INVENTORY=(--inventory-run "$RUN_ID")
+          fi
           RECORDS="$RUNNER_TEMP/run-records"
-          python "${{ github.workspace }}/.github/scripts/anvil_run_records.py" "$RECORDS" \
-            --run-id "${{ steps.instance.outputs.name }}" \
-            --inventory-run "${{ steps.instance.outputs.name }}" \
-            --github-run-id "${{ github.run_id }}"
-          python "${{ github.workspace }}/.github/scripts/anvil_reports_bucket.py" upload "$RECORDS" --instance anvil
+          python .github/scripts/anvil_run_records.py "$RECORDS" --root /tmp/main-clone \
+            --run-id "$RUN_ID" "${INVENTORY[@]}" --github-run-id "${{ github.run_id }}"
+          python .github/scripts/anvil_reports_bucket.py upload "$RECORDS" --instance anvil
 
       - name: Upload results as a workflow artifact
         if: always()

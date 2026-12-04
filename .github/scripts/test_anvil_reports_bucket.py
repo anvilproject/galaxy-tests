@@ -115,5 +115,26 @@ class RecordsAndRebuildTest(unittest.TestCase):
         self.assertEqual([m["run_id"] for m in manifest], [first])
 
 
+class LatestInventoryTest(unittest.TestCase):
+    def test_orders_runs_by_timestamp_not_prefix(self):
+        older_ci, newer_dispatch = "anvil-test-ci-261203-050000", "anvil-test-ea-261204-050000"
+        self.assertEqual(bucket.newer_inventory([older_ci, newer_dispatch], ""), newer_dispatch)
+        self.assertIsNone(bucket.newer_inventory(["anvil-test-zz-261201-050000"], older_ci))
+
+    def test_never_moves_backwards_or_sideways(self):
+        current = "anvil-test-ci-261204-050000"
+        self.assertIsNone(bucket.newer_inventory([current], current))
+        self.assertIsNone(bucket.newer_inventory([], current))
+        self.assertEqual(bucket.newer_inventory(["anvil-test-ci-261205-050000"], current),
+                         "anvil-test-ci-261205-050000")
+
+
+class RunIdValidationTest(unittest.TestCase):
+    def test_rejects_empty_and_unstamped_ids(self):
+        self.assertFalse(records.RUN_ID_RE.match(""))
+        self.assertFalse(records.RUN_ID_RE.match("anvil-test-ci"))
+        self.assertTrue(records.RUN_ID_RE.match("anvil-test-ci-261204-062741"))
+
+
 if __name__ == "__main__":
     unittest.main()
