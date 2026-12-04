@@ -92,3 +92,20 @@ jobs:
           done
           echo "::error::Failed to push reconciliation files to main after 5 attempts"
           exit 1
+
+      # Reconciliations also go to the reports bucket while dashboards move
+      # there; the publish job below rebuilds the cost index to include them.
+      - name: Add new reconciliations to the reports bucket
+        if: ${{ !(inputs.dry-run == true) }}
+        continue-on-error: true
+        run: python3 .github/scripts/anvil_reports_bucket.py add-reconciliations docs/cost-data/reconciliation --instance anvil
+
+  publish:
+    needs: reconcile-costs
+    if: ${{ !(inputs.dry-run == true) }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/_publish.yaml
+    with:
+      instance: anvil
