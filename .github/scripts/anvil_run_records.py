@@ -27,6 +27,7 @@ Usage: anvil_run_records.py OUT_DIR (--all | --run-id ID ...)
 
 import argparse
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -46,6 +47,7 @@ PER_RUN_FILES = {
 STAGES_PATH = "docs/deploy-data/stages.json"
 STARTUP_STAGES_PATH = "docs/deploy-data/galaxy-startup-stages.json"
 INVENTORY_FILES = ("installed-tool-ids.txt", "testable-tool-ids.txt")
+RUN_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]*-\d{6}-\d{6}$")
 
 
 def load_json(path: Path, default=None):
@@ -219,6 +221,9 @@ def main() -> None:
 
     sources = Sources(args.root, args.stage_history)
     run_ids = sorted(sources.all_run_ids()) if args.all else args.run_id
+    invalid = [r for r in run_ids if not RUN_ID_RE.match(r)]
+    if invalid:
+        parser.error(f"not a run id: {invalid}")
     for run_id in run_ids:
         files = write_run(sources, run_id, args.out_dir, args.github_run_id,
                           with_inventory=run_id == args.inventory_run)
