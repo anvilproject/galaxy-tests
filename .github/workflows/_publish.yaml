@@ -1,0 +1,57 @@
+# Rebuilds one instance's dashboard indexes in the reports bucket
+# (gs://galaxy-tool-tests-reports) from its per-run records, then points
+# <instance>/index/current.json at the new generation. Callers run it after
+# uploading a run or adding a late record such as a cost reconciliation.
+#
+# Serialized per instance. A concurrency group keeps one running and one
+# pending job and cancels an older pending one, which is harmless here:
+# every rebuild reads all complete runs, so the newest one covers whatever
+# a cancelled one would have. Uploads never wait behind this group.
+name: Publish dashboard indexes (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      instance:
+        description: 'Instance prefix in the bucket, e.g. anvil'
+        type: string
+        required: true
+
+jobs:
+  publish:
+    name: Rebuild ${{ inputs.instance }} indexes
+    runs-on: ubuntu-latest
+    # The git-committed dashboards are still the primary copy, so a failed
+    # rebuild must not mark the calling run as failed.
+    continue-on-error: true
+    concurrency:
+      group: publish-${{ inputs.instance }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: python -m pip install pyyaml
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: 'projects/526897014808/locations/global/workloadIdentityPools/galaxy-tests-identity-pool/providers/gxy-tests-provider'
+          service_account: 'galaxy-tests-repo-actions-sa@anvil-and-terra-development.iam.gserviceaccount.com'
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Rebuild and publish indexes
+        run: |
+          python .github/scripts/anvil_reports_bucket.py rebuild \
+            --instance "${{ inputs.instance }}" --work "$RUNNER_TEMP/rebuild"

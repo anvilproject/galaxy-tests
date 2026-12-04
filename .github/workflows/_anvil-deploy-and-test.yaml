@@ -1897,6 +1897,21 @@ jobs:
           echo "::error::Failed to push reports to main after 5 attempts"
           exit 1
 
+      # While dashboards move to the reports bucket, each run goes to both
+      # git (above) and the bucket. Best-effort until the bucket is the only
+      # copy; the publish job below then rebuilds the bucket's indexes.
+      - name: Upload this run to the reports bucket
+        if: ${{ always() && inputs.commit-reports }}
+        continue-on-error: true
+        working-directory: /tmp/main-clone
+        run: |
+          RECORDS="$RUNNER_TEMP/run-records"
+          python "${{ github.workspace }}/.github/scripts/anvil_run_records.py" "$RECORDS" \
+            --run-id "${{ steps.instance.outputs.name }}" \
+            --inventory-run "${{ steps.instance.outputs.name }}" \
+            --github-run-id "${{ github.run_id }}"
+          python "${{ github.workspace }}/.github/scripts/anvil_reports_bucket.py" upload "$RECORDS" --instance anvil
+
       - name: Upload results as a workflow artifact
         if: always()
         uses: actions/upload-artifact@v4
@@ -1912,6 +1927,16 @@ jobs:
         run: |
           gcloud compute instances delete "${{ steps.instance.outputs.name }}" \
             --project="$GCP_PROJECT" --zone="$GCP_ZONE" --quiet || echo "VM already gone"
+
+  publish:
+    needs: deploy-and-test
+    if: ${{ always() && inputs.commit-reports }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/_publish.yaml
+    with:
+      instance: anvil
 
   # A lost hosted runner cannot execute its own always() teardown steps.
   # Use a fresh runner after the deployment job ends, including on failure.
