@@ -34,8 +34,15 @@ Facts also carries core deployment component versions for the run
 (deployment_versions, such as galaxy_version from tool-test results.json
 and k8s_version from ingress-nginx.log) and any version changes relative
 to prior runs (deployment_version_changes), so the summary calls out
-stack upgrades like a Galaxy or Kubernetes version change without
-reporting noisy per-tool version changes.
+stack upgrades like a Galaxy or Kubernetes version change.
+
+Per-tool version changes are reported only where they matter: a tool
+that started failing this run and was tested at a different version than
+in its previous run (tool_version_changes, from the raster matrix). That
+a failure arrived with a new tool version makes a transient cause less
+likely, so the reader should see it immediately. The entry also carries
+the tool's own failed/attempted totals, since one failing tool can be
+split across several incidents when its error text varies per test.
 
 When there's at least one such substantial-new incident, facts also
 carries a small "run_level_signals" block - currently just a grep
@@ -69,6 +76,7 @@ with a specific, interesting incident mix without waiting for a new one).
 
 Usage: anvil_generate_brief_summary.py [--run-id ID] [--history N]
        [--model NAME] [--analysis-json PATH] [--out PATH]
+       [--matrix-json PATH]
 Env: GEMINI_API_KEY (required), GEMINI_MODEL (optional, overrides --model's
      own default)
 """
@@ -85,9 +93,10 @@ import requests
 
 ANALYSIS_PATH_DEFAULT = "docs/analysis-data/analysis.json"
 OUT_PATH_DEFAULT = "docs/analysis-data/brief-summary.json"
+MATRIX_PATH_DEFAULT = "docs/raster-data/matrix.json"
 DEPLOYMENTS_DIR = "reports/anvil/deployments"
 TOOL_TESTS_DIR = "reports/anvil/tool-tests"
-MODEL_DEFAULT = "gemini-4-argon"
+MODEL_DEFAULT = "gemini-4-neon"
 
 GALAXY_VERSION_RE = re.compile(r'"galaxy_version"\s*:\s*"([^"]+)"')
 GALAXY_JOB_IMAGE_VERSION_RE = re.compile(r"galaxy-min:([0-9]+\.[0-9]+(?:\.[0-9]+)?)")
@@ -98,6 +107,7 @@ SHARED_CAP = 8
 PERSISTENT_CAP = 8
 NEW_CAP = 8
 RECOVERED_SAMPLE_CAP = 5
+TOOL_VERSION_CHANGE_CAP = 8
 HISTORY_DEFAULT = 4
 
 # A raw error sample is only attached (and elaboration only invited) for
@@ -141,15 +151,22 @@ code. Cover, in this priority order, and skip anything not applicable:
    a k8s_version change), explicitly mention the version change up front
    with both the previous and new version. If deployment_version_changes
    is empty, do not mention version numbers just to say they are
-   unchanged. Do NOT mention individual biological tool version changes
-   (there are too many) - only report core deployment changes from
-   deployment_version_changes.
+   unchanged. Do NOT mention routine biological tool version changes
+   (there are too many); tool versions belong only in item 2, and only
+   for tools listed in tool_version_changes.
 2. Anything new or large-and-shared that a person should actually look
    at, named specifically enough that a reader knows what it is without
    opening the page. A specific number tied to that one incident (e.g.
    "228 test failures across 43 tools") is fine and useful here - it's
    the redundant top-line totals above that should be skipped, not all
-   numbers everywhere.
+   numbers everywhere. For every tool in tool_version_changes, say that
+   its failures began with a new version, naming the previous and new
+   version and its own failed-of-attempted count (e.g. "flye was updated
+   from 2.9.6+galaxy1 to 2.9.7+galaxy0 and now fails all 9 of its
+   tests"), and note that a version change makes a transient cause less
+   likely and points toward the new version. Phrase that as likely, not
+   confirmed. Describe such a tool once, using these per-tool totals,
+   even if its failures appear as several incidents.
 3. Known persistent issues: say "stable, no action needed" if their
    streak/count are essentially unchanged from recent runs, or flag it
    if it's growing.
@@ -218,8 +235,8 @@ the right register, not "this was caused by a network outage."
 Use ONLY the facts given in the JSON, including deployment_versions,
 deployment_version_changes, sample_raw, first_seen_run, and
 run_level_signals when present. Never invent a tool name, version, or
-count that is not present in the input, do not report individual tool
-version changes, and never invent a specific named cause per the
+count that is not present in the input, do not report tool version
+changes other than those in tool_version_changes, and never invent a specific named cause per the
 paragraphs above. If there were no failures or errors this run, say so
 in one sentence (still noting any core deployment version change in
 deployment_version_changes) and stop there. Output ONLY the final
@@ -413,7 +430,45 @@ def compute_deployment_version_changes(
     return changes
 
 
-def build_facts(analysis: dict, run_id: str | None, history: int) -> dict:
+def _bad_tests(cell: dict) -> int:
+    return (cell.get("tests_failed") or 0) + (cell.get("tests_errored") or 0)
+
+
+def compute_tool_version_changes(matrix: dict | None, run_id: str) -> list[dict]:
+    """Tools that fail this run, did not fail in their previous tested
+    run, and were tested at different versions then - i.e. failures that
+    arrived together with a tool update."""
+    if not matrix or run_id not in matrix.get("runs", []):
+        return []
+    prior_runs = matrix["runs"][: matrix["runs"].index(run_id)]
+    changes = []
+    for tool, cells in matrix.get("cells", {}).items():
+        current = cells.get(run_id)
+        if not current or not _bad_tests(current):
+            continue
+        previous_run = next((r for r in reversed(prior_runs) if r in cells), None)
+        if previous_run is None:
+            continue
+        previous = cells[previous_run]
+        if _bad_tests(previous):
+            continue
+        if sorted(previous.get("versions") or []) == sorted(current.get("versions") or []):
+            continue
+        changes.append(
+            {
+                "tool": short_tool_name(tool),
+                "previous_versions": previous.get("versions"),
+                "current_versions": current.get("versions"),
+                "previous_run_id": previous_run,
+                "tests_failed_or_errored": _bad_tests(current),
+                "tests_attempted": current.get("tests_attempted"),
+            }
+        )
+    changes.sort(key=lambda c: -c["tests_failed_or_errored"])
+    return changes[:TOOL_VERSION_CHANGE_CAP]
+
+
+def build_facts(analysis: dict, run_id: str | None, history: int, matrix: dict | None = None) -> dict:
     runs = analysis["runs"]
     by_id = {r["run_id"]: idx for idx, r in enumerate(runs)}
     if run_id is None:
@@ -454,6 +509,7 @@ def build_facts(analysis: dict, run_id: str | None, history: int) -> dict:
             trim_incident(i) for i in target.get("persistent_tool_issues", [])[:PERSISTENT_CAP]
         ],
         "new_isolated_issues": new_isolated_facts,
+        "tool_version_changes": compute_tool_version_changes(matrix, target["run_id"]),
         "recovered_count": len(recovered),
         "recovered_sample": recovered_sample,
         "recent_runs_for_trend": [
@@ -584,6 +640,7 @@ def main() -> None:
     parser.add_argument("--model", default=os.environ.get("GEMINI_MODEL", MODEL_DEFAULT))
     parser.add_argument("--analysis-json", default=ANALYSIS_PATH_DEFAULT)
     parser.add_argument("--out", default=OUT_PATH_DEFAULT)
+    parser.add_argument("--matrix-json", default=MATRIX_PATH_DEFAULT)
     args = parser.parse_args()
 
     api_key = os.environ.get("GEMINI_API_KEY")
@@ -593,7 +650,12 @@ def main() -> None:
     with open(args.analysis_json) as f:
         analysis = json.load(f)
 
-    facts = build_facts(analysis, args.run_id, args.history)
+    matrix = None
+    if os.path.exists(args.matrix_json):
+        with open(args.matrix_json) as f:
+            matrix = json.load(f)
+
+    facts = build_facts(analysis, args.run_id, args.history, matrix)
     summary = call_gemini(facts, args.model, api_key)
 
     print(summary)
