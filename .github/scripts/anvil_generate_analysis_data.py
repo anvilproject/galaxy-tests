@@ -476,7 +476,7 @@ def main() -> None:
             prev_run = previous_attempted_run(tool_id, run_idx, runs, cells)
             if prev_run is None:
                 continue
-            for sid in by_run.get(prev_run, set()):
+            for sid in sorted(by_run.get(prev_run, set())):
                 if sid in current_sigs:
                     continue
                 key = (tool_id, sid)
