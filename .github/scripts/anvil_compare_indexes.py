@@ -12,9 +12,15 @@ set while the raw log exists, and deploy-stage history may hold runs the
 git data had already lost. Anything else is a regression, and the command
 exits non-zero.
 
+HTML reports are not downloaded (they are most of the bucket's size), so
+their existence comes from a listing of the actual bucket objects
+(--report-objects, one gs:// URL per line), not from complete.json, which
+only says what an upload meant to write.
+
 Usage: anvil_compare_indexes.py freeze DOCS_ROOT OUT.json
        anvil_compare_indexes.py compare DOCS_ROOT GENERATION_DIR RUNS_DIR
                                         [--baseline BASELINE.json]
+                                        [--report-objects LISTING]
 """
 
 import argparse
@@ -86,7 +92,12 @@ def freeze(docs_root: Path, out: Path) -> None:
     print(f"Froze {len(views)} runs at {commit[:9]}: {dict(sorted(counts.items()))}")
 
 
-def bucket_views(gen: Path, runs_dir: Path) -> dict[str, set[str]]:
+def report_runs(listing: Path) -> set[str]:
+    return {line.rstrip().rsplit("/", 2)[-2] for line in listing.read_text().splitlines()
+            if line.rstrip().endswith("/results.html")}
+
+
+def bucket_views(gen: Path, runs_dir: Path, reports: set[str] | None) -> dict[str, set[str]]:
     """The same view names git_views() reports, as one bucket generation and
     the per-run records provide them."""
     views: dict[str, set[str]] = {}
@@ -105,8 +116,12 @@ def bucket_views(gen: Path, runs_dir: Path) -> dict[str, set[str]]:
     for run_dir in runs_dir.iterdir() if runs_dir.is_dir() else []:
         listed = set(load(run_dir / "complete.json", {}).get("files", []))
         for name, record in RECORD_FILES.items():
-            if name != "brief" and (record in listed or (run_dir / record).is_file()):
+            if name == "brief" or (name == "html_report" and reports is not None):
+                continue
+            if record in listed or (run_dir / record).is_file():
                 views.setdefault(run_dir.name, set()).add(name)
+    for run_id in reports or ():
+        views.setdefault(run_id, set()).add("html_report")
     return views
 
 
@@ -136,15 +151,25 @@ class Report:
             self.problem(f"{name}: {len(differing)} run(s) differ, e.g. {sorted(differing)[:3]}")
 
 
-def compare(docs_root: Path, gen: Path, runs_dir: Path, baseline: Path | None) -> int:
+def check_report_links(report: "Report", name: str, old: dict, new: dict) -> None:
+    """A run git links a report for must link exactly its bucket report."""
+    for run_id, entry in new.items():
+        expected = f"runs/{run_id}/results.html"
+        had_link = bool(old.get(run_id, {}).get("results_html_url"))
+        link = entry.get("results_html_url")
+        if (had_link and link != expected) or (link and link != expected):
+            report.problem(f"{name}: {run_id} links {link!r}, expected {expected!r}")
+
+
+def compare(docs_root: Path, gen: Path, runs_dir: Path, baseline: Path | None,
+            report_listing: Path | None) -> int:
     report = Report()
     d = docs_root / "docs"
+    reports = report_runs(report_listing) if report_listing else None
 
     old_manifest = by_run(load(d / "raster-data/manifest.json", []))
     new_manifest = by_run(load(gen / "raster-data/manifest.json", []))
-    for run_id, entry in new_manifest.items():
-        if entry.get("results_html_url") not in (None, f"runs/{run_id}/results.html"):
-            report.problem(f"raster manifest: unexpected report link for {run_id}")
+    check_report_links(report, "raster manifest", old_manifest, new_manifest)
     report.compare_runs("raster manifest", old_manifest, new_manifest, ignore=("results_html_url",))
 
     old_matrix = load(d / "raster-data/matrix.json", {})
@@ -161,12 +186,10 @@ def compare(docs_root: Path, gen: Path, runs_dir: Path, baseline: Path | None) -
             run["recovered"] = sorted(run.get("recovered", []), key=lambda r: (r["tool"], r["id"]))
         return runs
 
-    report.compare_runs(
-        "analysis",
-        analysis_runs(d / "analysis-data/analysis.json"),
-        analysis_runs(gen / "analysis-data/analysis.json"),
-        ignore=("results_html_url",),
-    )
+    old_analysis = analysis_runs(d / "analysis-data/analysis.json")
+    new_analysis = analysis_runs(gen / "analysis-data/analysis.json")
+    check_report_links(report, "analysis", old_analysis, new_analysis)
+    report.compare_runs("analysis", old_analysis, new_analysis, ignore=("results_html_url",))
     old_briefs = load(d / "analysis-data/brief-summary.json", {}).get("summaries", {})
     new_briefs = load(gen / "analysis-data/brief-summary.json", {}).get("summaries", {})
     report.compare_runs("briefs", old_briefs, new_briefs)
@@ -197,7 +220,10 @@ def compare(docs_root: Path, gen: Path, runs_dir: Path, baseline: Path | None) -
                 continue
             target = runs_dir / run_id / record
             listed = load(runs_dir / run_id / "complete.json", {}).get("files", [])
-            if not target.is_file() and record not in listed:
+            if name == "html_report" and reports is not None:
+                if run_id not in reports:
+                    report.problem(f"per-run {name}: {run_id} has no results.html in the bucket")
+            elif not target.is_file() and record not in listed:
                 report.problem(f"per-run {name}: {run_id} has no {record}")
             elif record.endswith(".json") and load(source) != load(target):
                 report.problem(f"per-run {name}: {run_id}/{record} differs")
@@ -205,7 +231,7 @@ def compare(docs_root: Path, gen: Path, runs_dir: Path, baseline: Path | None) -
     # Checked against the bucket, not git: git keeps losing stage timings
     # as their logs are pruned, which the bucket is meant to stop.
     if baseline:
-        present = bucket_views(gen, runs_dir)
+        present = bucket_views(gen, runs_dir, reports)
         for run_id, views in load(baseline)["runs"].items():
             if not (runs_dir / run_id / "complete.json").is_file():
                 report.problem(f"baseline: {run_id} is not a complete run in the bucket")
@@ -233,11 +259,14 @@ def main() -> None:
     cp.add_argument("generation_dir", type=Path)
     cp.add_argument("runs_dir", type=Path)
     cp.add_argument("--baseline", type=Path)
+    cp.add_argument("--report-objects", type=Path,
+                    help="Listing of the bucket's runs/*/results.html objects")
     args = parser.parse_args()
     if args.command == "freeze":
         freeze(args.docs_root, args.out)
     else:
-        sys.exit(compare(args.docs_root, args.generation_dir, args.runs_dir, args.baseline))
+        sys.exit(compare(args.docs_root, args.generation_dir, args.runs_dir, args.baseline,
+                         args.report_objects))
 
 
 if __name__ == "__main__":

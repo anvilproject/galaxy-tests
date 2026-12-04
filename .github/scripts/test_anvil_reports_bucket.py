@@ -81,6 +81,20 @@ class RecordsAndRebuildTest(unittest.TestCase):
         self.assertEqual((self.out / "runs" / second / "brief.json").exists(), True)
         self.assertEqual((self.out / "runs" / first / "brief.json").exists(), False)
 
+    def test_failed_deploy_is_recorded_without_test_results(self):
+        run_id = "anvil-test-ci-261205-010000"
+        failure = {"status": "failure", "duration_seconds": 42, "vm_launched": False}
+        sources = records.Sources(self.root, stage_history=False)
+        records.write_run(sources, run_id, self.out, failure, with_inventory=False)
+        entries = json.loads((self.out / "runs" / run_id / "entries.json").read_text())
+        self.assertEqual(entries, {"deployment": failure})
+        write(self.out / "runs" / run_id / "complete.json", {})
+        gen = Path(self.tmp.name) / "gen"
+        built = bucket.build_generation(self.out / "runs", gen, raw=set())
+        self.assertIn(run_id, built)
+        manifest = json.loads((gen / "raster-data/manifest.json").read_text())
+        self.assertNotIn(run_id, [m["run_id"] for m in manifest])
+
     def test_rebuild_reads_records_only(self):
         first, second = Fixture.RUNS
         gen = Path(self.tmp.name) / "gen"

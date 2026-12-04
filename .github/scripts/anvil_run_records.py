@@ -7,7 +7,7 @@ indexes can be rebuilt without the raw results or logs, which expire:
     runs/<run_id>/entries.json   rows this run adds to each combined index
                                  (raster manifest entry and cells, deploy and
                                  Galaxy-startup stage timings, cost summary,
-                                 deployment outcome)
+                                 deployment outcome, including failures)
     runs/<run_id>/detail.json    raster inspector drill-down
     runs/<run_id>/parallelism.json, job-runtime.json, cost.json,
         cost-reconciliation.json, brief.json, results.html
@@ -22,7 +22,7 @@ results_html_url becomes "runs/<run_id>/results.html".
 
 Usage: anvil_run_records.py OUT_DIR (--all | --run-id ID ...)
        [--root DIR] [--stage-history] [--inventory-run ID]
-       [--github-run-id ID]
+       [--deployment FILE]
 """
 
 import argparse
@@ -105,11 +105,6 @@ class Sources:
             }
         self.costs = runs_by_id(load_json(root / "docs/cost-data/costs.json", {}).get("runs", []))
         self.briefs = load_json(root / "docs/analysis-data/brief-summary.json", {}).get("summaries", {})
-        self.deployments = (
-            load_json(root / "reports/anvil/deployments.json", {})
-            .get("results", {})
-            .get("deployments", [])
-        )
 
     def all_run_ids(self) -> set[str]:
         ids = set(self.manifest) | set(self.cells) | set(self.stages)
@@ -123,16 +118,8 @@ class Sources:
                 ids |= {p.name for p in (self.root / parent).iterdir() if p.is_dir()}
         return {run_id for run_id in ids if run_id.startswith("anvil-")}
 
-    def deployment(self, github_run_id: str | None) -> dict | None:
-        if not github_run_id:
-            return None
-        for entry in reversed(self.deployments):
-            if str(entry.get("run_url", "")).rstrip("/").endswith(f"/{github_run_id}"):
-                return entry
-        return None
 
-
-def entries_for(sources: Sources, run_id: str, github_run_id: str | None) -> dict:
+def entries_for(sources: Sources, run_id: str, deployment: dict | None) -> dict:
     entries = {}
     manifest_entry = sources.manifest.get(run_id)
     if manifest_entry:
@@ -162,7 +149,6 @@ def entries_for(sources: Sources, run_id: str, github_run_id: str | None) -> dic
     for key in ("deploy_stages", "startup_stages"):
         if key in entries:
             entries[key] = {k: v for k, v in entries[key].items() if k != "log_url"}
-    deployment = sources.deployment(github_run_id)
     if deployment:
         entries["deployment"] = deployment
     return entries
@@ -178,13 +164,13 @@ def copy_tree(src: Path, dst: Path) -> None:
             shutil.copy2(path, target)
 
 
-def write_run(sources: Sources, run_id: str, out: Path, github_run_id: str | None,
+def write_run(sources: Sources, run_id: str, out: Path, deployment: dict | None,
               with_inventory: bool) -> list[str]:
     root = sources.root
     run_dir = out / "runs" / run_id
     run_dir.mkdir(parents=True, exist_ok=True)
 
-    entries = entries_for(sources, run_id, github_run_id)
+    entries = entries_for(sources, run_id, deployment)
     with open(run_dir / "entries.json", "w") as f:
         json.dump(entries, f, separators=(",", ":"))
     for pattern, name in PER_RUN_FILES.items():
@@ -216,7 +202,8 @@ def main() -> None:
     parser.add_argument("--stage-history", action="store_true",
                         help="Recover stage timings from every committed version of the stages files")
     parser.add_argument("--inventory-run", help="Attach reports/anvil/*-tool-ids.txt to this run")
-    parser.add_argument("--github-run-id", help="Match this run's entry in deployments.json")
+    parser.add_argument("--deployment", type=Path,
+                        help="This run's deployment outcome (JSON), written by the workflow")
     args = parser.parse_args()
 
     sources = Sources(args.root, args.stage_history)
@@ -224,8 +211,9 @@ def main() -> None:
     invalid = [r for r in run_ids if not RUN_ID_RE.match(r)]
     if invalid:
         parser.error(f"not a run id: {invalid}")
+    deployment = load_json(args.deployment) if args.deployment else None
     for run_id in run_ids:
-        files = write_run(sources, run_id, args.out_dir, args.github_run_id,
+        files = write_run(sources, run_id, args.out_dir, deployment,
                           with_inventory=run_id == args.inventory_run)
         print(f"{run_id}: {len(files)} record files")
 
