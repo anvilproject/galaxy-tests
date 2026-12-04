@@ -110,6 +110,15 @@ jobs:
       - name: Checkout galaxy-tests
         uses: actions/checkout@v4
 
+      # First, so a run that fails at any later step still has a name and
+      # gets its failure recorded in the reports bucket. On a workflow_call
+      # every input is populated (the declared default fills in whatever the
+      # caller omits), so no `|| default` fallback is needed here; the ones
+      # further down predate this file and are harmless.
+      - name: Set instance name
+        id: instance
+        run: echo "name=${{ inputs.instance-name }}-$(date -u +'%y%m%d-%H%M%S')" >> "$GITHUB_OUTPUT"
+
       # A separate, plain clone of `main` that every report-generation step
       # below operates in directly (via working-directory), rather than the
       # checkout above: this workflow runs from whatever ref it was
@@ -164,14 +173,6 @@ jobs:
 
       - name: Set up Cloud SDK
         uses: google-github-actions/setup-gcloud@v2
-
-      # On a workflow_call every input is populated (the declared default
-      # fills in whatever the caller omits), so no `|| default` fallback is
-      # needed here. The ones further down predate this file and are
-      # harmless.
-      - name: Set instance name
-        id: instance
-        run: echo "name=${{ inputs.instance-name }}-$(date -u +'%y%m%d-%H%M%S')" >> "$GITHUB_OUTPUT"
 
       - name: Generate ephemeral SSH key for the VM
         id: ssh-key
@@ -605,10 +606,12 @@ jobs:
         run: python -m pip install matplotlib jinja2 pyyaml bioblend
 
       - name: Record deploy timing
+        id: deploy-timing
         working-directory: /tmp/main-clone
         run: |
           DURATION=$(( $(date -u +%s) - ${{ steps.deploy-start.outputs.epoch }} ))
           echo "Deploy took ${DURATION}s"
+          echo "seconds=$DURATION" >> "$GITHUB_OUTPUT"
           python "${{ github.workspace }}/.github/scripts/anvil_record_deployment.py" success "$DURATION" \
             "https://github.com/anvilproject/galaxy-tests/actions/runs/${{ github.run_id }}"
 
@@ -1905,11 +1908,17 @@ jobs:
       # unless this run fetched both afresh; attaching stale ones would move
       # latest/ to this run and hide a streak of failed deploys from the
       # version bump's staleness check.
+      #
+      # The deployment outcome is written here rather than taken from
+      # deployments.json, which only ever records successful deploys.
       - name: Upload this run to the reports bucket
         if: ${{ always() && inputs.commit-reports && steps.instance.outputs.name != '' }}
         continue-on-error: true
         env:
           RUN_ID: ${{ steps.instance.outputs.name }}
+          DEPLOY_SECONDS: ${{ steps.deploy-timing.outputs.seconds }}
+          VM_LAUNCHED: ${{ steps.vm-ip.outcome == 'success' }}
+          GALAXY_RESPONDED: ${{ steps.api.outcome == 'success' }}
         run: |
           if [ ! -d /tmp/main-clone ]; then
             echo "No report clone - nothing to upload"
@@ -1919,9 +1928,20 @@ jobs:
           if [ -s "${{ github.workspace }}/logs/testable-tool-ids.txt" ] && [ -s /tmp/installed-tool-ids.txt ]; then
             INVENTORY=(--inventory-run "$RUN_ID")
           fi
+          python - "$RUNNER_TEMP/deployment.json" <<'PY'
+          import json, os, sys
+          seconds = os.environ["DEPLOY_SECONDS"]
+          json.dump({
+              "status": "success" if os.environ["GALAXY_RESPONDED"] == "true" else "failure",
+              "duration_seconds": int(seconds) if seconds else None,
+              "vm_launched": os.environ["VM_LAUNCHED"] == "true",
+              "galaxy_responded": os.environ["GALAXY_RESPONDED"] == "true",
+              "github_run_id": os.environ["GITHUB_RUN_ID"],
+          }, open(sys.argv[1], "w"))
+          PY
           RECORDS="$RUNNER_TEMP/run-records"
           python .github/scripts/anvil_run_records.py "$RECORDS" --root /tmp/main-clone \
-            --run-id "$RUN_ID" "${INVENTORY[@]}" --github-run-id "${{ github.run_id }}"
+            --run-id "$RUN_ID" "${INVENTORY[@]}" --deployment "$RUNNER_TEMP/deployment.json"
           python .github/scripts/anvil_reports_bucket.py upload "$RECORDS" --instance anvil
 
       - name: Upload results as a workflow artifact

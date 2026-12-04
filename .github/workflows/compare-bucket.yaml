@@ -51,13 +51,15 @@ jobs:
           gcloud storage rsync "$PREFIX/index/gen/$GENERATION" "$RUNNER_TEMP/gen" --recursive
           gcloud storage rsync "$PREFIX/runs" "$RUNNER_TEMP/runs" --recursive \
             --exclude='.*results\.html$'
+          gcloud storage ls "$PREFIX/runs/*/results.html" > "$RUNNER_TEMP/report-objects.txt"
 
       - name: Compare with git and the baseline
         run: |
           status=0
           python .github/scripts/anvil_compare_indexes.py compare . \
             "$RUNNER_TEMP/gen" "$RUNNER_TEMP/runs" \
-            --baseline .github/migration-baseline.json > "$RUNNER_TEMP/compare.txt" || status=$?
+            --baseline .github/migration-baseline.json \
+            --report-objects "$RUNNER_TEMP/report-objects.txt" > "$RUNNER_TEMP/compare.txt" || status=$?
           cat "$RUNNER_TEMP/compare.txt"
           {
             echo "### Bucket vs git dashboards"
