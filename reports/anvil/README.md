@@ -2,7 +2,7 @@
 
 ## Deployment testing
 
-Weekly, Galaxy is deployed on a single GCE VM via
+Nightly, Galaxy is deployed on a single GCE VM via
 [galaxy-k8s-boot](https://github.com/galaxyproject/galaxy-k8s-boot), with tool
 jobs executed on [GCP Batch](https://cloud.google.com/batch) (small jobs run on
 the VM's own Kubernetes cluster instead - see
@@ -27,4 +27,4 @@ pass/fail/error for every tool across the run history, so a tool that starts
 failing (or a fix that starts passing) is easy to spot over time - click a
 cell for that tool's failing tests and tracebacks, the bar above a run column
 for a run-wide breakdown, or a tool's name/recurrence bar for its history.
-[Latest full HTML report](https://anvilproject.github.io/galaxy-tests/tool-tests/anvil-test-ci-261202-003127/results.html) &middot; [latest tool list](https://github.com/anvilproject/galaxy-tests/blob/main/reports/anvil/tool-tests/anvil-test-ci-261202-003127/tools.yml).
+[Latest full HTML report](https://anvilproject.github.io/galaxy-tests/tool-tests/anvil-test-ci-261204-062741/results.html) &middot; [latest tool list](https://github.com/anvilproject/galaxy-tests/blob/main/reports/anvil/tool-tests/anvil-test-ci-261204-062741/tools.yml).
