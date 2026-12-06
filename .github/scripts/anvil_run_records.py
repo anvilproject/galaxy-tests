@@ -1,5 +1,5 @@
 """Build the per-run records the reports bucket keeps for each run, from the
-repo layout the report generators write (docs/*-data/, reports/anvil/).
+repo layout the report generators write (docs/*-data/, reports/<instance>/).
 
 One run's records are everything the dashboards need from it, so the
 indexes can be rebuilt without the raw results or logs, which expire:
@@ -21,7 +21,7 @@ shape. Records hold paths within the bucket, never full URLs: the raster's
 results_html_url becomes "runs/<run_id>/results.html".
 
 Usage: anvil_run_records.py OUT_DIR (--all | --run-id ID ...)
-       [--root DIR] [--stage-history] [--inventory-run ID]
+       [--root DIR] [--instance NAME] [--stage-history] [--inventory-run ID]
        [--deployment FILE]
 """
 
@@ -87,8 +87,10 @@ def stage_runs_from_history(root: Path, path: str) -> dict[str, dict]:
 class Sources:
     """The combined files, loaded once and indexed by run id."""
 
-    def __init__(self, root: Path, stage_history: bool):
+    def __init__(self, root: Path, stage_history: bool, instance: str = "anvil"):
         self.root = root
+        self.instance = instance
+        self.reports = root / "reports" / instance
         self.manifest = runs_by_id(load_json(root / "docs/raster-data/manifest.json", []))
         matrix = load_json(root / "docs/raster-data/matrix.json", {})
         self.cells: dict[str, dict[str, dict]] = {}
@@ -113,10 +115,10 @@ class Sources:
             parent = self.root / pattern.split("{run_id}")[0]
             if parent.is_dir():
                 ids |= {p.name.removesuffix(".json") for p in parent.iterdir()}
-        for parent in ("reports/anvil/tool-tests", "reports/anvil/deployments"):
-            if (self.root / parent).is_dir():
-                ids |= {p.name for p in (self.root / parent).iterdir() if p.is_dir()}
-        return {run_id for run_id in ids if run_id.startswith("anvil-")}
+        for parent in (self.reports / "tool-tests", self.reports / "deployments"):
+            if parent.is_dir():
+                ids |= {p.name for p in parent.iterdir() if p.is_dir()}
+        return {run_id for run_id in ids if run_id.startswith(f"{self.instance}-")}
 
 
 def entries_for(sources: Sources, run_id: str, deployment: dict | None) -> dict:
@@ -141,7 +143,7 @@ def entries_for(sources: Sources, run_id: str, deployment: dict | None) -> dict:
     # so a stored stage list depends on which other runs were charted with
     # it. Keep the full per-task durations while the log exists and let the
     # rebuild do the folding; older runs only have the folded list.
-    log = sources.root / "reports/anvil/deployments" / run_id / "ansible-output.log"
+    log = sources.reports / "deployments" / run_id / "ansible-output.log"
     durations = deploy_stages.parse_task_durations(str(log)) if log.is_file() else {}
     if durations:
         entries["deploy_task_durations"] = durations
@@ -182,13 +184,13 @@ def write_run(sources: Sources, run_id: str, out: Path, deployment: dict | None,
             json.dump(sources.briefs[run_id], f, indent=2)
     if with_inventory:
         for name in INVENTORY_FILES:
-            src = root / "reports/anvil" / name
+            src = sources.reports / name
             if src.is_file():
                 (run_dir / "inventory").mkdir(exist_ok=True)
                 shutil.copy2(src, run_dir / "inventory" / name)
 
-    copy_tree(root / "reports/anvil/tool-tests" / run_id, out / "raw" / run_id / "results")
-    copy_tree(root / "reports/anvil/deployments" / run_id, out / "raw" / run_id / "logs")
+    copy_tree(sources.reports / "tool-tests" / run_id, out / "raw" / run_id / "results")
+    copy_tree(sources.reports / "deployments" / run_id, out / "raw" / run_id / "logs")
     return sorted(str(p.relative_to(run_dir)) for p in run_dir.rglob("*") if p.is_file())
 
 
@@ -196,17 +198,19 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("out_dir", type=Path)
     parser.add_argument("--root", type=Path, default=Path("."))
+    parser.add_argument("--instance", default="anvil",
+                        help="Read reports/<instance>/; --all takes only <instance>- run ids")
     which = parser.add_mutually_exclusive_group(required=True)
     which.add_argument("--all", action="store_true")
     which.add_argument("--run-id", action="append")
     parser.add_argument("--stage-history", action="store_true",
                         help="Recover stage timings from every committed version of the stages files")
-    parser.add_argument("--inventory-run", help="Attach reports/anvil/*-tool-ids.txt to this run")
+    parser.add_argument("--inventory-run", help="Attach reports/<instance>/*-tool-ids.txt to this run")
     parser.add_argument("--deployment", type=Path,
                         help="This run's deployment outcome (JSON), written by the workflow")
     args = parser.parse_args()
 
-    sources = Sources(args.root, args.stage_history)
+    sources = Sources(args.root, args.stage_history, args.instance)
     run_ids = sorted(sources.all_run_ids()) if args.all else args.run_id
     invalid = [r for r in run_ids if not RUN_ID_RE.match(r)]
     if invalid:

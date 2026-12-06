@@ -129,6 +129,25 @@ class RecordsAndRebuildTest(unittest.TestCase):
         self.assertEqual([m["run_id"] for m in manifest], [first])
 
 
+class OtherInstanceTest(unittest.TestCase):
+    def test_records_read_the_instance_reports_and_ids(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, out = Path(tmp) / "repo", Path(tmp) / "records"
+            run_id = "cfde-tool-tests-261206-120000"
+            write(root / "docs/raster-data/manifest.json", [{"run_id": run_id}])
+            write(root / "docs/raster-data/matrix.json", {"cells": {"repos/x/a": {run_id: cell()}}})
+            write(root / f"docs/tool-tests/{run_id}/results.html", "<html></html>")
+            write(root / f"reports/cfde/tool-tests/{run_id}/results.json", {"tests": []})
+            write(root / "reports/anvil/tool-tests/anvil-test-ci-261206-010000/results.json", {})
+
+            sources = records.Sources(root, stage_history=False, instance="cfde")
+            self.assertEqual(sources.all_run_ids(), {run_id})
+            records.write_run(sources, run_id, out, None, with_inventory=False)
+            entries = json.loads((out / "runs" / run_id / "entries.json").read_text())
+            self.assertEqual(entries["raster_manifest"]["results_html_url"], f"runs/{run_id}/results.html")
+            self.assertTrue((out / "raw" / run_id / "results/results.json").is_file())
+
+
 class LatestInventoryTest(unittest.TestCase):
     def test_orders_runs_by_timestamp_not_prefix(self):
         older_ci, newer_dispatch = "anvil-test-ci-261203-050000", "anvil-test-ea-261204-050000"

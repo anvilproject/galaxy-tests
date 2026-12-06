@@ -1,0 +1,10 @@
+# Read by cfde-nightly.yaml. The bot's API key is the repo secret
+# CFDE_BOT_API_KEY, never stored here.
+name: cfde
+galaxy_url: https://galaxy.cfdeworkspace.org/
+tool_list: tool-lists/cfde/scheduled.txt
+# Tools tested at once, and test cases per tool at once: at most 8
+# concurrent jobs on the shared instance.
+parallel_tools: 4
+parallel_tests_per_tool: 2
+purge_histories: true

@@ -33,7 +33,8 @@ import re
 import shutil
 from collections import defaultdict
 
-TOOL_TESTS_DIR = "reports/anvil/tool-tests"
+# Overridden for instances other than AnVIL, e.g. REPORTS_DIR=reports/cfde.
+TOOL_TESTS_DIR = os.path.join(os.environ.get("REPORTS_DIR", "reports/anvil"), "tool-tests")
 DOCS_TOOL_TESTS_DIR = "docs/tool-tests"
 RASTER_DATA_DIR = "docs/raster-data"
 MANIFEST_PATH = f"{RASTER_DATA_DIR}/manifest.json"
