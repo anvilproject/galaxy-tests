@@ -16,14 +16,18 @@ on:
         description: 'Instance prefix in the bucket, e.g. anvil'
         type: string
         required: true
+      strict:
+        description: 'Fail the calling run when the rebuild fails; set when the bucket is the instance''s only dashboard source'
+        type: boolean
+        default: false
 
 jobs:
   publish:
     name: Rebuild ${{ inputs.instance }} indexes
     runs-on: ubuntu-latest
-    # The git-committed dashboards are still the primary copy, so a failed
-    # rebuild must not mark the calling run as failed.
-    continue-on-error: true
+    # AnVIL's git-committed dashboards are still its primary copy, so by
+    # default a failed rebuild must not mark the calling run as failed.
+    continue-on-error: ${{ !inputs.strict }}
     concurrency:
       group: publish-${{ inputs.instance }}
       cancel-in-progress: false
