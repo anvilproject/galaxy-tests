@@ -15,6 +15,14 @@ on:
         description: 'Repo-relative tool list; empty uses the one in instances/cfde.yml'
         type: string
         default: ''
+      parallel-tools:
+        description: 'Tools tested at once; empty uses instances/cfde.yml'
+        type: string
+        default: ''
+      parallel-tests-per-tool:
+        description: 'Test cases of one tool at once; empty uses instances/cfde.yml'
+        type: string
+        default: ''
       publish:
         description: 'Upload the run to the reports bucket and rebuild the cfde indexes'
         type: boolean
@@ -32,7 +40,8 @@ jobs:
   test:
     name: Test tools on CFDE
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    # Hosted runners stop at 360; a job cut off there loses its report.
+    timeout-minutes: 355
     outputs:
       run-id: ${{ steps.config.outputs.run-id }}
     steps:
@@ -43,14 +52,16 @@ jobs:
         id: config
         env:
           TOOL_LIST: ${{ inputs.tool-list-file }}
+          PARALLEL_TOOLS: ${{ inputs.parallel-tools }}
+          PARALLEL_TESTS_PER_TOOL: ${{ inputs.parallel-tests-per-tool }}
         run: |
           CONFIG=instances/cfde.yml
           {
             echo "run-id=cfde-tool-tests-$(date -u +%y%m%d-%H%M%S)"
             echo "galaxy-url=$(yq '.galaxy_url' "$CONFIG")"
             echo "tool-list=${TOOL_LIST:-$(yq '.tool_list' "$CONFIG")}"
-            echo "parallel-tools=$(yq '.parallel_tools' "$CONFIG")"
-            echo "parallel-tests-per-tool=$(yq '.parallel_tests_per_tool' "$CONFIG")"
+            echo "parallel-tools=${PARALLEL_TOOLS:-$(yq '.parallel_tools' "$CONFIG")}"
+            echo "parallel-tests-per-tool=${PARALLEL_TESTS_PER_TOOL:-$(yq '.parallel_tests_per_tool' "$CONFIG")}"
             echo "purge-histories=$(yq '.purge_histories' "$CONFIG")"
           } | tee -a "$GITHUB_OUTPUT"
 
