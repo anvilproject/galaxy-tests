@@ -97,7 +97,7 @@ runs:
         git clone --quiet --depth 1 https://github.com/galaxyproject/galaxy-test-data "$RUNNER_TEMP/galaxy-test-data" \
           || echo "::warning::Could not fetch galaxy-test-data"
         for d in "$RUNNER_TEMP/galaxy-src/test-data" "$RUNNER_TEMP/galaxy-test-data"; do
-          [ -d "$d" ] && echo "$d"
+          if [ -d "$d" ]; then echo "$d"; fi
         done | tee logs/test-data-sources.txt
 
     # The account may hold other histories, including another run's or a
@@ -148,7 +148,7 @@ runs:
         # concurrent tools sharing either would race. `read` rather than
         # xargs because some tool ids contain spaces.
         run_one() {
-          local idx="$1" tool_id="$2"
+          local idx="$1" tool_id="$2" status=0
           timeout "$TOOL_TIMEOUT" galaxy-tool-test \
             -u "$GALAXY_URL" -k "$KEY" \
             --parallel-tests "$PARALLEL_TESTS_PER_TOOL" \
@@ -158,7 +158,8 @@ runs:
             -j "results/by-tool/$idx.json" \
             --history-name "$HISTORY_PREFIX-$idx" \
             --no-history-cleanup \
-            --verbose || echo "::warning::galaxy-tool-test exited $? for $tool_id"
+            --verbose || status=$?
+          echo "$status" > "results/by-tool/$idx.exit"
         }
         idx=0
         while IFS= read -r tool_id; do
@@ -170,37 +171,15 @@ runs:
         done < logs/sampled-tool-ids.txt
         wait
 
-        python - <<'PY'
-        import glob, json
-        tests = []
-        files = glob.glob("results/by-tool/*.json")
-        for path in files:
-            with open(path) as f:
-                tests.extend(json.load(f).get("tests", []))
-        counts = {"success": 0, "error": 0, "skip": 0, "failure": 0}
-        for test in tests:
-            status = test.get("data", {}).get("status") if test.get("has_data") else None
-            if status in counts:
-                counts[status] += 1
-        report = {
-            "version": "0.1",
-            "suitename": "Galaxy Tool Tests",
-            "results": {
-                "total": sum(counts.values()),
-                "errors": counts["error"],
-                "failures": counts["failure"],
-                "skips": counts["skip"],
-            },
-            "tests": sorted(tests, key=lambda test: test["id"]),
-        }
-        with open("results/results.json", "w") as f:
-            json.dump(report, f)
-        print(f"Merged {len(tests)} test results from {len(files)} tool-test files: {counts}")
-        PY
+        python "$GITHUB_WORKSPACE/.github/scripts/merge_tool_test_results.py" \
+          logs/sampled-tool-ids.txt results/by-tool results/results.json
 
+    # Also after a run with no results, so the artifact shows what failed.
     - name: Build HTML/xunit report
+      if: ${{ !cancelled() }}
       shell: bash
       run: |
+        [ -f results/results.json ] || exit 0
         "$RUNNER_TEMP/planemo-report/bin/planemo" test_reports results/results.json \
           --test_output results/results.html \
           --test_output_xunit results/results.xunit
