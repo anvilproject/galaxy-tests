@@ -123,7 +123,8 @@
   Local k8s runner jobs aren't shown here - they're numerous and mostly
   short (see the parallelism chart above); this is about spotting which
   individual Batch jobs run long. Bars are ordered top-to-bottom by start
-  time; sorting/filtering by tool or duration may be added later. Only
+  time; searching for a tool keeps only its jobs, without rescaling the
+  time axis. Only
   jobs that ran to completion have the metrics this chart needs, so
   coverage is partial - typically around 60% of GCP Batch jobs in a run.
   Hover a row for the tool, version, runtime, and allocated
@@ -136,6 +137,10 @@
   <span id="gx-job-runtime-window"></span>
   <button id="gx-job-runtime-newer" type="button">newer &rarr;</button>
   <button id="gx-job-runtime-latest" type="button">Latest</button>
+  <span class="gx-tool-search">
+    <input id="gx-job-runtime-search" type="text" placeholder="Find a tool…" aria-label="Find a tool" class="gx-tool-search__input">
+    <button type="button" class="gx-tool-search__clear" aria-label="Clear search" hidden>&times;</button>
+  </span>
 </div>
 
 <div class="gx-chart-row">
@@ -1528,8 +1533,8 @@
   // Gantt-style: one thin horizontal bar per GCP Batch job, positioned at
   // its actual start time within the run. Own older/newer nav (not tied to
   // the parallelism chart above), defaulting to the latest run. Rows are
-  // in start-time order for now; sorting/filtering by tool or duration may
-  // be added later without needing different source data.
+  // in start-time order; the tool search hides rows but keeps the time
+  // axis anchored to the whole run.
   function initJobRuntimeChart(manifestRuns) {
     var container = document.getElementById("gx-job-runtime-container");
     var canvas = document.getElementById("gx-job-runtime-canvas");
@@ -1541,6 +1546,7 @@
     var latestBtn = document.getElementById("gx-job-runtime-latest");
     var windowLabel = document.getElementById("gx-job-runtime-window");
     var emptyEl = document.getElementById("gx-job-runtime-empty");
+    var searchInput = document.getElementById("gx-job-runtime-search");
 
     var LEFT_MARGIN = 10, TOP_PAD = 20, BOTTOM_PAD = 6, RIGHT_PAD = 20;
     var ROW_H = 4, ROW_GAP = 2, ROW_STEP = ROW_H + ROW_GAP;
@@ -1555,6 +1561,15 @@
     var runIds = manifestRuns.map(function (r) { return r.run_id; });
     var idx = runIds.length - 1;
     var current = null;
+    var searchQuery = "";
+
+    function visibleJobs() {
+      if (!current) return [];
+      if (!searchQuery) return current.jobs;
+      return current.jobs.filter(function (j) {
+        return shortName(j.tool_id).toLowerCase().indexOf(searchQuery) >= 0;
+      });
+    }
 
     function fetchTrace(i) {
       return ttData.fetch("job-runtime-data/runs/" + encodeURIComponent(runIds[i]) + ".json")
@@ -1583,8 +1598,9 @@
         ctx.clearRect(0, 0, emptyWidthCss, emptyHeightCss);
         return;
       }
+      var jobs = visibleJobs();
       var widthCss = Math.max(300, container.clientWidth);
-      var heightCss = TOP_PAD + current.jobs.length * ROW_STEP + BOTTOM_PAD;
+      var heightCss = TOP_PAD + Math.max(jobs.length, 3) * ROW_STEP + BOTTOM_PAD;
       sizeCanvas(canvas, ctx, widthCss, heightCss);
       ctx.clearRect(0, 0, widthCss, heightCss);
 
@@ -1611,8 +1627,15 @@
         ctx.fillText(fmtElapsed(ms - startMs), x, TOP_PAD - 6);
       });
 
+      if (!jobs.length) {
+        ctx.textAlign = "left";
+        ctx.textBaseline = "top";
+        ctx.fillText("No jobs match “" + searchInput.value.trim() + "”.", LEFT_MARGIN, TOP_PAD);
+        return;
+      }
+
       ctx.fillStyle = BATCH_COLOR;
-      current.jobs.forEach(function (job, i) {
+      jobs.forEach(function (job, i) {
         var x0 = xFor(Date.parse(job.start));
         var x1 = Math.max(x0 + 1, xFor(Date.parse(job.end)));
         var y = TOP_PAD + i * ROW_STEP;
@@ -1626,7 +1649,8 @@
       var total = current ? current.gcp_batch_jobs_total : 0;
       windowLabel.textContent = "Run " + (idx + 1) + " of " + runIds.length +
         (m && m.timestamp ? " · " + fmtShort(m.timestamp) : "") +
-        (current ? " · " + n + " of " + total + " GCP Batch jobs shown" : "");
+        (current ? " · " + n + " of " + total + " GCP Batch jobs shown" : "") +
+        (current && searchQuery ? " · " + visibleJobs().length + " match" : "");
       oldestBtn.disabled = olderBtn.disabled = idx <= 0;
       newerBtn.disabled = latestBtn.disabled = idx >= runIds.length - 1;
     }
@@ -1634,23 +1658,31 @@
     // Default (nothing hovered) details view: aggregate stats across every
     // shown job, so the panel is never just a dead placeholder.
     function renderDefaultDetails() {
-      if (!current || !current.jobs.length) {
+      var jobs = visibleJobs();
+      if (!jobs.length) {
         detailsEl.className = "gx-chart-details";
-        detailsEl.innerHTML = '<span class="gx-chart-details__placeholder">Hover a row for details.</span>';
+        detailsEl.innerHTML = '<span class="gx-chart-details__placeholder">' +
+          (current && current.jobs.length
+            ? "No jobs match &ldquo;" + escapeHtml(searchInput.value.trim()) + "&rdquo;."
+            : "Hover a row for details.") +
+          "</span>";
         return;
       }
-      var runtimes = current.jobs.map(function (j) { return j.runtime_seconds; });
-      var cores = current.jobs.map(function (j) { return j.cores; }).filter(function (c) { return c != null; });
-      var memory = current.jobs.map(function (j) { return j.memory_mb; }).filter(function (m) { return m != null; });
-      var avgRuntime = runtimes.reduce(function (a, b) { return a + b; }, 0) / runtimes.length;
+      var runtimes = jobs.map(function (j) { return j.runtime_seconds; });
+      var cores = jobs.map(function (j) { return j.cores; }).filter(function (c) { return c != null; });
+      var memory = jobs.map(function (j) { return j.memory_mb; }).filter(function (m) { return m != null; });
+      var totalRuntime = runtimes.reduce(function (a, b) { return a + b; }, 0);
+      var avgRuntime = totalRuntime / runtimes.length;
 
       detailsEl.className = "gx-chart-details gx-chart-details--active";
       detailsEl.innerHTML =
-        '<div class="gx-chart-details__label">' + current.jobs.length + " GCP Batch jobs</div>" +
+        '<div class="gx-chart-details__label">' + jobs.length + (searchQuery ? " matching" : "") + " GCP Batch jobs</div>" +
         '<div class="gx-chart-details__stage">Runtime min ' + fmtSeconds(Math.min.apply(null, runtimes)) +
           " &middot; max " + fmtSeconds(Math.max.apply(null, runtimes)) + "</div>" +
         '<div class="gx-chart-details__stage">Runtime avg ' + fmtSeconds(avgRuntime) +
           " &middot; median " + fmtSeconds(median(runtimes)) + "</div>" +
+        '<div class="gx-chart-details__stage">Runtime total ' +
+          (totalRuntime < 3600 ? fmtSeconds(totalRuntime) : fmtElapsed(totalRuntime * 1000)) + "</div>" +
         (cores.length
           ? '<div class="gx-chart-details__stage">Cores ' + Math.min.apply(null, cores) +
             "–" + Math.max.apply(null, cores) + "</div>"
@@ -1684,18 +1716,26 @@
     latestBtn.addEventListener("click", function () { showRun(runIds.length - 1, -1); });
     window.addEventListener("resize", draw);
 
+    ttToolSearch(searchInput, function (query) {
+      searchQuery = query;
+      updateWindowLabel();
+      draw();
+      renderDefaultDetails();
+    });
+
     canvas.addEventListener("mousemove", function (evt) {
-      if (!current || !current.jobs.length) return;
+      var jobs = visibleJobs();
+      if (!jobs.length) return;
       var rect = canvas.getBoundingClientRect();
       var y = evt.clientY - rect.top;
       var row = Math.floor((y - TOP_PAD) / ROW_STEP);
-      if (row < 0 || row >= current.jobs.length) {
+      if (row < 0 || row >= jobs.length) {
         canvas.style.cursor = "default";
         renderDefaultDetails();
         return;
       }
       canvas.style.cursor = "pointer";
-      var job = current.jobs[row];
+      var job = jobs[row];
       detailsEl.className = "gx-chart-details gx-chart-details--active";
       detailsEl.innerHTML =
         '<div class="gx-chart-details__time">' + escapeHtml(shortName(job.tool_id)) + "</div>" +
