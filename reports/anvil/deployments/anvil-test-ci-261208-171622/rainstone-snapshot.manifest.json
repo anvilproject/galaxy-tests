@@ -1,0 +1,35 @@
+{
+  "label": "anvil-test-ci-261208-171622 (run 48115732062)",
+  "instance_name": "anvil-test-ci-261208-171622",
+  "github_run_id": "48115732062",
+  "snapshot_file": "rainstone-snapshot.sql",
+  "snapshot_digest": "a3349de4264ea1f7de6ccca7f3f61a5c04dc088a711c1acc0b1ff40485893d72",
+  "captured_at": "2026-12-08T20:07:45Z",
+  "captured_at_source": "UTC clock of the runner executing pg_dump, just before pg_dump",
+  "revision_id": "5e6800ea-17cb-4197-93c9-12030b65fcb6",
+  "source_cutoffs": {
+    "price_feed": "2026-12-08T17:28:23.862386+00:00",
+    "galaxy_db": "2026-12-08T20:07:43.869569+00:00",
+    "gcp_batch": "2026-12-08T20:07:44.155507+00:00",
+    "galaxy_server": "2026-12-08T20:07:05.172599+00:00",
+    "kubernetes": "2026-12-08T20:07:44.159664+00:00"
+  },
+  "source": {
+    "namespace": "galaxy",
+    "release": "rainstone",
+    "image": "docker.io/afgane/rainstone:2.0.0b2",
+    "image_id": "docker.io/afgane/rainstone@sha256:60774f5623b5946669c57709c122821984e09fff99916a8c2e261aa806da1c42"
+  },
+  "export": {
+    "tool": "pg_dump",
+    "command": "pg_dump -U postgres -d rainstone --data-only --disable-triggers --no-owner --no-privileges --exclude-table-data=cost_line --exclude-table-data=cost_revision --exclude-table-data=report_generation --exclude-table-data=capability_report --exclude-table-data=installation_record --exclude-table-data=alembic_version",
+    "excluded_tables": [
+      "cost_line",
+      "cost_revision",
+      "report_generation",
+      "capability_report",
+      "installation_record",
+      "alembic_version"
+    ]
+  }
+}
