@@ -56,6 +56,21 @@
         }
       };
     })();
+    // Wires a .gx-tool-search box: calls onChange with the lowercased,
+    // trimmed query on every edit, and toggles/handles its clear button.
+    window.ttToolSearch = function (input, onChange) {
+      var clear = input.parentNode.querySelector(".gx-tool-search__clear");
+      function update() {
+        clear.hidden = !input.value;
+        onChange(input.value.trim().toLowerCase());
+      }
+      input.addEventListener("input", update);
+      clear.addEventListener("click", function () {
+        input.value = "";
+        input.focus();
+        update();
+      });
+    };
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -199,6 +214,42 @@
     }
     .gx-raster-controls button:not(:disabled):hover {
       background: rgba(255, 215, 0, 0.1);
+    }
+    .gx-tool-search {
+      position: relative;
+      display: inline-block;
+    }
+    .gx-tool-search__input {
+      font: inherit;
+      font-size: 0.85rem;
+      padding: 0.3rem 1.6rem 0.3rem 0.6rem;
+      border: 1px solid rgba(37, 83, 123, 0.3);
+      border-radius: 0.375rem;
+      width: 12rem;
+    }
+    .gx-raster-controls .gx-tool-search__clear {
+      position: absolute;
+      top: 50%;
+      right: 0.3rem;
+      transform: translateY(-50%);
+      width: 1.1rem;
+      height: 1.1rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: none;
+      border-radius: 50%;
+      background: rgba(37, 83, 123, 0.15);
+      font-size: 0.7rem;
+      line-height: 1;
+      padding: 0;
+      color: rgba(37, 83, 123, 0.7);
+      cursor: pointer;
+    }
+    .gx-raster-controls .gx-tool-search__clear[hidden] { display: none; }
+    .gx-raster-controls .gx-tool-search__clear:hover {
+      background: rgba(37, 83, 123, 0.3);
+      color: rgba(37, 83, 123, 1);
     }
     .gx-prose {
       max-width: 46rem;
