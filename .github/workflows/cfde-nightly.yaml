@@ -63,6 +63,7 @@ jobs:
             echo "parallel-tools=${PARALLEL_TOOLS:-$(yq '.parallel_tools' "$CONFIG")}"
             echo "parallel-tests-per-tool=${PARALLEL_TESTS_PER_TOOL:-$(yq '.parallel_tests_per_tool' "$CONFIG")}"
             echo "purge-histories=$(yq '.purge_histories' "$CONFIG")"
+            echo "test-client-ref=$(yq '.test_client_ref' "$CONFIG")"
           } | tee -a "$GITHUB_OUTPUT"
 
       - name: Set up Python
@@ -80,6 +81,7 @@ jobs:
           parallel-tools: ${{ steps.config.outputs.parallel-tools }}
           parallel-tests-per-tool: ${{ steps.config.outputs.parallel-tests-per-tool }}
           purge-histories: ${{ steps.config.outputs.purge-histories }}
+          test-client-ref: ${{ steps.config.outputs.test-client-ref }}
 
       # The report generators expect a repo layout; build one holding just
       # this run, under reports/cfde/, and turn it into bucket records.
