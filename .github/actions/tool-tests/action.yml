@@ -40,6 +40,9 @@ inputs:
   tool-timeout-seconds:
     description: Wall-clock ceiling for all of one tool's tests
     default: '3600'
+  test-client-ref:
+    description: Galaxy branch, tag or commit to install galaxy-tool-test from (the instance's test_client_ref)
+    required: true
 
 runs:
   using: composite
@@ -59,16 +62,11 @@ runs:
         curl -sf --max-time 60 -H "x-api-key: $KEY" "${GALAXY_URL}api/users/current" \
           | python3 -c "import json, sys; u = json.load(sys.stdin); print('Testing as', u.get('username'), '(admin)' if u.get('is_admin') else '(not admin)')"
 
-    # Same client pin and rationale as _anvil-deploy-and-test.yaml's
-    # "Install galaxy-tool-test" step; keep the two in step.
     - name: Install galaxy-tool-test
       shell: bash
-      run: |
-        python -m pip install \
-          "galaxy-util @ git+https://github.com/galaxyproject/galaxy.git@7d57d184f1917918d13416dd41a8699e3e5afc9c#subdirectory=packages/util" \
-          "galaxy-tool-util-models @ git+https://github.com/galaxyproject/galaxy.git@7d57d184f1917918d13416dd41a8699e3e5afc9c#subdirectory=packages/tool_util_models" \
-          "galaxy-tool-util[extended-assertions] @ git+https://github.com/galaxyproject/galaxy.git@7d57d184f1917918d13416dd41a8699e3e5afc9c#subdirectory=packages/tool_util" \
-          bioblend h5py
+      env:
+        TEST_CLIENT_REF: ${{ inputs.test-client-ref }}
+      run: '"$GITHUB_WORKSPACE/.github/scripts/install_tool_test_client.sh" "$TEST_CLIENT_REF"'
 
     - name: Install report renderer
       shell: bash

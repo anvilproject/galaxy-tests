@@ -8,3 +8,9 @@ tool_list: tool-lists/cfde/scheduled.txt
 parallel_tools: 4
 parallel_tests_per_tool: 2
 purge_histories: true
+# Galaxy ref the galaxy-tool-test client is installed from
+# (install_tool_test_client.sh). The server runs 26.1, but release_26.1's
+# client lacks the test-data version encoding fix (galaxy#24947) and the
+# connection handling the harness needs; release_26.2's client works
+# against a 26.1 server. Move only when this server is upgraded.
+test_client_ref: release_26.2
