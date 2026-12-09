@@ -23,6 +23,7 @@
 
 <div id="gx-brief-ai-summary" class="gx-brief-ai-summary" hidden>
   <p id="gx-brief-ai-summary-text" class="gx-brief-ai-summary__text"></p>
+  <div id="gx-brief-ai-tools" class="gx-brief-ai-tools"></div>
   <p id="gx-brief-ai-summary-meta" class="gx-brief-ai-summary__meta"></p>
 </div>
 
@@ -104,6 +105,69 @@
     font-size: 1.05rem;
     line-height: 1.5;
     color: var(--galaxy-dark);
+  }
+  .gx-brief-ai-tools {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    margin: 0.2rem 0 0.7rem;
+  }
+  .gx-brief-ai-tools[hidden] {
+    display: none;
+  }
+  .gx-brief-ai-tool {
+    border: 1px solid rgba(37, 83, 123, 0.18);
+    border-radius: 0.35rem;
+    background: #fff;
+  }
+  .gx-brief-ai-tool > summary {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    padding: 0.45rem 0.75rem;
+    cursor: pointer;
+    list-style: none;
+    color: var(--galaxy-dark);
+  }
+  .gx-brief-ai-tool > summary::-webkit-details-marker {
+    display: none;
+  }
+  .gx-brief-ai-tool > summary::before {
+    content: "\25B8";
+    color: var(--galaxy-grey);
+    transition: transform 0.1s;
+  }
+  .gx-brief-ai-tool[open] > summary::before {
+    transform: rotate(90deg);
+  }
+  .gx-brief-ai-tool__name {
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .gx-brief-ai-tool__assessment {
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 0.1rem 0.5rem;
+    border-radius: 1rem;
+    white-space: nowrap;
+    background: rgba(154, 165, 177, 0.2);
+    color: #58585a;
+  }
+  .gx-brief-ai-tool__assessment--regression { background: rgba(185, 28, 28, 0.12); color: #b91c1c; }
+  .gx-brief-ai-tool__assessment--flaky { background: rgba(216, 126, 85, 0.18); color: #a05230; }
+  .gx-brief-ai-tool__assessment--test-or-harness { background: rgba(99, 1, 119, 0.12); color: #630177; }
+  .gx-brief-ai-tool__assessment--infrastructure { background: rgba(37, 83, 123, 0.12); color: var(--galaxy-primary); }
+  .gx-brief-ai-tool__body {
+    padding: 0 0.75rem 0.6rem 1.75rem;
+    font-size: 0.95rem;
+    line-height: 1.5;
+    color: var(--galaxy-dark);
+  }
+  .gx-brief-ai-tool__body p {
+    margin: 0 0 0.4rem;
+  }
+  .gx-brief-ai-tool__next {
+    font-weight: 600;
   }
   .gx-brief-ai-summary__meta {
     margin: 0;
@@ -386,6 +450,7 @@
   var isolatedEmptyEl = document.getElementById("gx-brief-isolated-empty");
   var aiSummaryEl = document.getElementById("gx-brief-ai-summary");
   var aiSummaryTextEl = document.getElementById("gx-brief-ai-summary-text");
+  var aiToolsEl = document.getElementById("gx-brief-ai-tools");
   var aiSummaryMetaEl = document.getElementById("gx-brief-ai-summary-meta");
   var aiSummaryData = null;
   var currentRunId = null;
@@ -585,6 +650,41 @@
     });
   }
 
+  // One folded box per investigated tool: the headline stays visible, the
+  // diagnosis and next step open on demand so the brief never becomes a
+  // wall of text.
+  function renderAiTools(tools) {
+    aiToolsEl.replaceChildren();
+    tools.forEach(function (tool) {
+      var box = document.createElement("details");
+      box.className = "gx-brief-ai-tool";
+      var head = document.createElement("summary");
+      var name = document.createElement("span");
+      name.className = "gx-brief-ai-tool__name";
+      name.textContent = tool.tool;
+      var assessment = document.createElement("span");
+      assessment.className = "gx-brief-ai-tool__assessment gx-brief-ai-tool__assessment--" +
+        String(tool.assessment || "unclear").replace(/\s+/g, "-");
+      assessment.textContent = tool.assessment || "unclear";
+      var headline = document.createElement("span");
+      headline.textContent = tool.headline || "";
+      head.append(name, assessment, headline);
+      var body = document.createElement("div");
+      body.className = "gx-brief-ai-tool__body";
+      var diagnosis = document.createElement("p");
+      diagnosis.textContent = tool.diagnosis || "";
+      var next = document.createElement("p");
+      var label = document.createElement("span");
+      label.className = "gx-brief-ai-tool__next";
+      label.textContent = "Next step: ";
+      next.append(label, tool.next_step || "");
+      body.append(diagnosis, next);
+      box.append(head, body);
+      aiToolsEl.appendChild(box);
+    });
+    aiToolsEl.hidden = tools.length === 0;
+  }
+
   // Summaries retain their original text/model for each run. Also accept
   // the legacy single-summary format during the deployment transition.
   function applyAiSummary() {
@@ -593,6 +693,7 @@
       : aiSummaryData.run_id === currentRunId ? aiSummaryData : null);
     if (summary) {
       aiSummaryTextEl.textContent = summary.summary;
+      renderAiTools(summary.tools || []);
       aiSummaryMetaEl.textContent =
         "AI-generated summary · " + (summary.model || "unknown model") +
         (summary.generated_at ? " · " + fmtShort(summary.generated_at) : "");
