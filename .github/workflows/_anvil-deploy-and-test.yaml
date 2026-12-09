@@ -65,7 +65,7 @@ on:
       values-files:
         description: 'Space-separated Helm values files, repo-relative, in -f order (later files override earlier ones). Passing any replaces launch_vm.sh''s own default, so values/values.yml must be listed.'
         type: string
-        default: 'values/values.yml mixins/testing.yml mixins/ci-concurrency.yml mixins/debug.yml'
+        default: 'values/values.yml mixins/testing.yml mixins/ci-concurrency.yml mixins/debug.yml mixins/harness-no-gpu.yml'
       extra-vars:
         description: 'Space-separated KEY=VALUE Ansible variables for the playbook, each passed as launch_vm.sh --extra-var (needs a galaxy-k8s-boot ref that has that flag). Empty passes none.'
         type: string
@@ -200,8 +200,11 @@ jobs:
       # so without them the VM's ansible-pull would pull the anvil branch.
       #
       # -f values/values.yml -f mixins/testing.yml -f mixins/ci-concurrency.yml
-      # -f mixins/debug.yml: passing any -f replaces launch_vm.sh's own
-      # default (values/values.yml alone), so all four are needed.
+      # -f mixins/debug.yml -f mixins/harness-no-gpu.yml: passing any -f
+      # replaces launch_vm.sh's own default (values/values.yml alone), so all
+      # five are needed. mixins/harness-no-gpu.yml runs image_learner on CPU:
+      # us-east4 has had no on-demand L4 capacity, and a GPU job that cannot
+      # get a VM waits until the test times out instead of falling back.
       # mixins/testing.yml sets allow_path_paste: true, needed for
       # --force_path_paste below (see "Run tool tests"). mixins/ci-concurrency.yml
       # raises the gcp_batch runner's workers from Galaxy's default of 4 -
