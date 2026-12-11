@@ -5,9 +5,10 @@ the few Liquid features the pages use. Needs python-liquid and PyYAML.
     python .github/scripts/preview_docs.py /tmp/preview
     cd /tmp/preview && python3 -m http.server 8000
 
-Then open http://localhost:8000/raster.html. Git-backed pages need the
-docs/*-data/ directories, which are copied alongside; pages under next/
-read the reports bucket, whose CORS rule admits http://localhost:8000.
+Then open http://localhost:8000/raster.html. Pages with data_source:
+bucket read the reports bucket, whose CORS rule admits
+http://localhost:8000; any git-backed page needs the docs/*-data/
+directories, which are copied alongside.
 """
 
 import re
