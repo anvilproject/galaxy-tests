@@ -9,6 +9,8 @@ indexes can be rebuilt without the raw results or logs, which expire:
                                  Galaxy-startup stage timings, cost summary,
                                  deployment outcome, including failures)
     runs/<run_id>/detail.json    raster inspector drill-down
+    runs/<run_id>/signals.json   what the results brief reads from the logs
+                                 (component versions, pool exhaustion)
     runs/<run_id>/parallelism.json, job-runtime.json, cost.json,
         cost-reconciliation.json, brief.json, results.html
     runs/<run_id>/inventory/{installed,testable}-tool-ids.txt
@@ -34,6 +36,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+import anvil_generate_brief_summary as brief  # noqa: E402
 import anvil_generate_deploy_stages as deploy_stages  # noqa: E402
 
 PER_RUN_FILES = {
@@ -182,6 +185,9 @@ def write_run(sources: Sources, run_id: str, out: Path, deployment: dict | None,
     if run_id in sources.briefs:
         with open(run_dir / "brief.json", "w") as f:
             json.dump(sources.briefs[run_id], f, indent=2)
+    if (sources.reports / "deployments" / run_id).is_dir():
+        with open(run_dir / "signals.json", "w") as f:
+            json.dump(brief.run_signals(run_id, str(sources.reports)), f, indent=2)
     if with_inventory:
         for name in INVENTORY_FILES:
             src = sources.reports / name

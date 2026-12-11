@@ -80,6 +80,9 @@ class RecordsAndRebuildTest(unittest.TestCase):
         self.assertTrue((self.out / "raw" / second / "results/results.json").is_file())
         self.assertEqual((self.out / "runs" / second / "brief.json").exists(), True)
         self.assertEqual((self.out / "runs" / first / "brief.json").exists(), False)
+        signals = json.loads((self.out / "runs" / second / "signals.json").read_text())
+        self.assertEqual(set(signals), {"deployment_versions", "queuepool_timeout_count"})
+        self.assertFalse((self.out / "runs" / first / "signals.json").exists())
 
     def test_failed_deploy_is_recorded_without_test_results(self):
         run_id = "anvil-test-ci-261205-010000"
@@ -157,6 +160,25 @@ class UploadStagingTest(unittest.TestCase):
             staged = bucket.stage_for_upload(Path(tmp) / "src", Path(tmp) / "stage")
             names = [sorted(p.name for p in tree.rglob("*") if p.is_file()) for tree in staged]
             self.assertEqual(names, [["results.json"], ["ansible.log", "probe.jsonl"], ["web.log.gz"]])
+
+
+class RunOrderTest(unittest.TestCase):
+    def test_indexes_list_runs_in_time_order_whatever_their_prefix(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runs, gen = Path(tmp) / "runs", Path(tmp) / "gen"
+            older, newer = "anvil-test-zz-261201-010000", "anvil-test-aa-261202-010000"
+            for run_id in (older, newer):
+                write(runs / run_id / "entries.json", {
+                    "raster_manifest": {"run_id": run_id},
+                    "raster_cells": {"repos/x/a": cell()},
+                    "startup_stages": {"run_id": run_id, "stages": []},
+                })
+                write(runs / run_id / "complete.json", {})
+            self.assertEqual(bucket.build_generation(runs, gen, raw=set()), [older, newer])
+            matrix = json.loads((gen / "raster-data/matrix.json").read_text())
+            self.assertEqual(matrix["runs"], [older, newer])
+            startup = json.loads((gen / "deploy-data/galaxy-startup-stages.json").read_text())["runs"]
+            self.assertEqual([r["run_id"] for r in startup], [older, newer])
 
 
 class LatestInventoryTest(unittest.TestCase):

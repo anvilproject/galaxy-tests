@@ -10,7 +10,7 @@ quickly; GCP Batch jobs are individually slow (each provisions its own VM
 and can run for many minutes). Mixed randomly through one shared worker
 pool, GCP Batch's share of active slots only builds up gradually, over a
 timescale comparable to its own job duration - confirmed empirically
-against real run data (docs/parallelism-data): GCP Batch concurrency took
+against real run data (job parallelism chart): GCP Batch concurrency took
 ~30 minutes to ramp to its peak while local concurrency saturated and
 drained within the first few minutes. Front-loading Batch-routed tools
 lets their long individual runtimes start consuming wall-clock time from

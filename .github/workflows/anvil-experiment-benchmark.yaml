@@ -37,7 +37,7 @@
 # Results are the per-job metrics for both layers plus summaries under
 # results/ in the workflow artifact (benchmark-summary.json and
 # tool-matrix-summary.json), and the Rainstone cost estimate the reusable
-# workflow records for every run. Reports are never committed to main here.
+# workflow records for every run. Runs are never published to the dashboards.
 #
 # Manual dispatch only; workflow_dispatch allows at most ten inputs, so the
 # billing label is fixed to experiment=benchmark-2g.
@@ -108,4 +108,4 @@ jobs:
       disable-postinstall-imports: ${{ inputs.disable-postinstall-imports }}
       batch-pool-settings: ${{ inputs.batch-pool-settings }}
       experiment-label: benchmark-2g
-      commit-reports: false
+      publish-reports: false

@@ -46,8 +46,6 @@ import re
 import sys
 from datetime import datetime, timezone
 
-import requests
-
 ANALYSIS_PATH_DEFAULT = "docs/analysis-data/analysis.json"
 OUT_PATH_DEFAULT = "docs/analysis-data/brief-summary.json"
 MATRIX_PATH_DEFAULT = "docs/raster-data/matrix.json"
@@ -227,14 +225,15 @@ def trim_incident(i: dict) -> dict:
     return trimmed
 
 
-def count_queuepool_timeouts(run_id: str) -> int | None:
+def count_queuepool_timeouts(run_id: str, deployments_dir: str | None = None) -> int | None:
     """Direct evidence of server-side DB/connection-pool overload for this
     run, independent of any one incident - the same signal used to
     manually diagnose this failure mode via galaxy-k8s-boot PR #115.
     Returns None (not 0) when the log isn't available, so the caller can
     tell "checked, found none" apart from "couldn't check"."""
+    deployments_dir = deployments_dir or DEPLOYMENTS_DIR
     for name in ("galaxy-web.log.gz", "galaxy-web.log"):
-        path = os.path.join(DEPLOYMENTS_DIR, run_id, name)
+        path = os.path.join(deployments_dir, run_id, name)
         if not os.path.isfile(path):
             continue
         opener = gzip.open if path.endswith(".gz") else open
@@ -247,12 +246,16 @@ def count_queuepool_timeouts(run_id: str) -> int | None:
     return None
 
 
-def _extract_galaxy_version(run_id: str) -> str | None:
+def _extract_galaxy_version(
+    run_id: str, deployments_dir: str | None = None, tool_tests_dir: str | None = None
+) -> str | None:
     """Extract the Galaxy server version for a run from tool-test results.json
     (data.job.galaxy_version), falling back to galaxy-job.log(.gz) container
     tag if needed. Reads in 64 KiB chunks so multi-megabyte single-line JSON
     files are scanned in under a millisecond."""
-    results_path = os.path.join(TOOL_TESTS_DIR, run_id, "results.json")
+    deployments_dir = deployments_dir or DEPLOYMENTS_DIR
+    tool_tests_dir = tool_tests_dir or TOOL_TESTS_DIR
+    results_path = os.path.join(tool_tests_dir, run_id, "results.json")
     if os.path.isfile(results_path):
         tail = ""
         with open(results_path, "r", errors="replace") as f:
@@ -263,7 +266,7 @@ def _extract_galaxy_version(run_id: str) -> str | None:
                     return m.group(1)
                 tail = window[-128:]
     for name in ("galaxy-job.log.gz", "galaxy-job.log"):
-        path = os.path.join(DEPLOYMENTS_DIR, run_id, name)
+        path = os.path.join(deployments_dir, run_id, name)
         if not os.path.isfile(path):
             continue
         opener = gzip.open if path.endswith(".gz") else open
@@ -275,10 +278,11 @@ def _extract_galaxy_version(run_id: str) -> str | None:
     return None
 
 
-def _extract_k8s_version(run_id: str) -> str | None:
+def _extract_k8s_version(run_id: str, deployments_dir: str | None = None) -> str | None:
     """Extract the Kubernetes/RKE2 version logged at startup in ingress-nginx.log(.gz)."""
+    deployments_dir = deployments_dir or DEPLOYMENTS_DIR
     for name in ("ingress-nginx.log.gz", "ingress-nginx.log"):
-        path = os.path.join(DEPLOYMENTS_DIR, run_id, name)
+        path = os.path.join(deployments_dir, run_id, name)
         if not os.path.isfile(path):
             continue
         opener = gzip.open if path.endswith(".gz") else open
@@ -290,11 +294,12 @@ def _extract_k8s_version(run_id: str) -> str | None:
     return None
 
 
-def _extract_galaxy_chart_version(run_id: str) -> str | None:
+def _extract_galaxy_chart_version(run_id: str, deployments_dir: str | None = None) -> str | None:
     """Extract the explicit Galaxy Helm chart version from ansible-output.log(.gz)
     when set to a concrete version rather than '(role default)'."""
+    deployments_dir = deployments_dir or DEPLOYMENTS_DIR
     for name in ("ansible-output.log.gz", "ansible-output.log"):
-        path = os.path.join(DEPLOYMENTS_DIR, run_id, name)
+        path = os.path.join(deployments_dir, run_id, name)
         if not os.path.isfile(path):
             continue
         opener = gzip.open if path.endswith(".gz") else open
@@ -309,19 +314,34 @@ def _extract_galaxy_chart_version(run_id: str) -> str | None:
     return None
 
 
-def extract_deployment_versions(run_id: str) -> dict[str, str]:
+def extract_deployment_versions(
+    run_id: str, deployments_dir: str | None = None, tool_tests_dir: str | None = None
+) -> dict[str, str]:
     """Return core deployment component versions for run_id (excluding tool versions)."""
     versions: dict[str, str] = {}
-    galaxy_version = _extract_galaxy_version(run_id)
+    galaxy_version = _extract_galaxy_version(run_id, deployments_dir, tool_tests_dir)
     if galaxy_version:
         versions["galaxy_version"] = galaxy_version
-    k8s_version = _extract_k8s_version(run_id)
+    k8s_version = _extract_k8s_version(run_id, deployments_dir)
     if k8s_version:
         versions["k8s_version"] = k8s_version
-    chart_version = _extract_galaxy_chart_version(run_id)
+    chart_version = _extract_galaxy_chart_version(run_id, deployments_dir)
     if chart_version:
         versions["galaxy_chart_version"] = chart_version
     return versions
+
+
+def run_signals(run_id: str, reports_dir: str) -> dict:
+    """What the brief reads from a run's logs, for its signals.json record:
+    the logs expire from the bucket after 90 days, and the brief runs where
+    they were never downloaded."""
+    deployments_dir = os.path.join(reports_dir, "deployments")
+    return {
+        "deployment_versions": extract_deployment_versions(
+            run_id, deployments_dir, os.path.join(reports_dir, "tool-tests")
+        ),
+        "queuepool_timeout_count": count_queuepool_timeouts(run_id, deployments_dir),
+    }
 
 
 def get_run_deployment_versions(
@@ -815,7 +835,11 @@ def build_facts(
         "shared_incidents": [trim_incident(i) for i in target.get("shared_incidents", [])[:SHARED_CAP]],
         **tiers,
         "run_level_signals": {
-            "queuepool_timeout_count": count_queuepool_timeouts(target["run_id"]),
+            "queuepool_timeout_count": (
+                target["queuepool_timeout_count"]
+                if "queuepool_timeout_count" in target
+                else count_queuepool_timeouts(target["run_id"])
+            ),
             "queuepool_timeout_count_note": (
                 "Count of 'QueuePool limit' DB-connection-pool-exhaustion errors in this "
                 "run's own galaxy-web.log - direct evidence of server-side overload. "
@@ -909,6 +933,10 @@ def response_schema(facts: dict) -> dict:
 
 
 def call_gemini(facts: dict, model: str, thinking_level: str, api_key: str, instruction: str = SYSTEM_INSTRUCTION) -> dict:
+    # Imported here: the run's records use this module's log readers, and a
+    # failed deploy uploads its record before any pip install has run.
+    import requests
+
     # Gemini 4 models ignore temperature/top_p/top_k and will reject them,
     # so determinism comes from the instruction and the response schema.
     resp = requests.post(

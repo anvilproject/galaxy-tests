@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Reconcile Rainstone's per-run cost estimates against GCP BigQuery billing export.
 
-For each eligible run in `docs/cost-data/costs.json` (or an explicit `--run-id`):
-  - Reads `docs/cost-data/runs/<run_id>.json`
+For each eligible run in `<cost-data-dir>/costs.json` (or an explicit `--run-id`):
+  - Reads `<cost-data-dir>/runs/<run_id>.json`
   - Queries `anvil-and-terra-development.daily_cost_detail.gcp_billing_export_resource_v1_016D13_3B2B1C_E919A9`
     for compute-only SKUs (`REGEXP_CONTAINS(sku.description, r'Instance (Core|Ram) running in')`)
     using `SUM(cost_at_list)`:
       * Main VM: `labels.github-run-id = <github_run_id>`
       * GCP Batch VMs: `labels.batch-job-id IN <run's resource_keys>`
-  - Writes `docs/cost-data/reconciliation/<run_id>.json` with `queried_at`,
+  - Writes `<cost-data-dir>/reconciliation/<run_id>.json` with `queried_at`,
     `rainstone_revision`, `main_vm`, `gcp_batch`, `total`, and per-job `jobs[]`.
     The Batch and total comparisons cover only jobs Rainstone priced;
     billing for jobs it left unpriced is under `gcp_batch.unpriced_in_rainstone`.
@@ -320,8 +320,9 @@ def main() -> None:
     parser.add_argument(
         "--cost-data-dir",
         type=Path,
-        default=Path("docs/cost-data"),
-        help="Directory containing costs.json and runs/ (default: docs/cost-data)",
+        required=True,
+        help="Directory containing costs.json, runs/ and reconciliation/, "
+        "as anvil_reports_bucket.py cost-data lays it out",
     )
     parser.add_argument(
         "--run-id",

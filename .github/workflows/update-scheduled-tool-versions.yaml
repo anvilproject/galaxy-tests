@@ -13,7 +13,7 @@ name: Update scheduled tool versions
 on:
   schedule:
     # Tuesday 22:56 UTC (cron is always UTC): after Tuesday's run has
-    # committed an inventory reflecting the bundle cvmfs-cloud-clone built at
+    # published an inventory reflecting the bundle cvmfs-cloud-clone built at
     # 00:00 UTC, and before Wednesday's run, which then tests the new pins.
     - cron: '56 22 * * 2'
   workflow_dispatch:
@@ -33,12 +33,9 @@ jobs:
   update-pinned-versions:
     runs-on: ubuntu-latest
     steps:
-      # Deep enough to reach the last commit that touched the inventory
-      # file; the nightly run commits daily, so this is many times over.
       - uses: actions/checkout@v4
         with:
           ref: main
-          fetch-depth: 100
 
       - uses: actions/setup-python@v5
         with:
@@ -46,11 +43,36 @@ jobs:
 
       - run: pip install packaging pyyaml
 
+      # The reports bucket's latest/ holds the inventory of the newest run
+      # that fetched one (the rebuild never moves it backwards), and
+      # source.json names that run. Public, so no credentials. The scripts
+      # below read the repo layout, so the files go there, uncommitted.
+      - name: Fetch the instance's inventory and recent results
+        run: |
+          BASE=https://storage.googleapis.com/galaxy-tool-tests-reports/anvil
+          mkdir -p reports/anvil/tool-tests
+          curl -sf "$BASE/latest/source.json" -o /tmp/inventory-source.json
+          curl -sf "$BASE/latest/testable-tool-ids.txt" -o reports/anvil/testable-tool-ids.txt
+          curl -sf "$BASE/latest/installed-tool-ids.txt" -o reports/anvil/installed-tool-ids.txt \
+            || rm -f reports/anvil/installed-tool-ids.txt
+
+          # The routing sort weighs tools by their last 3 runs' test times.
+          GENERATION=$(curl -sf "$BASE/index/current.json" | jq -r .generation)
+          curl -sf --compressed "$BASE/index/gen/$GENERATION/raster-data/manifest.json" \
+            | jq -r '.[-3:][].run_id' | while read -r RUN_ID; do
+              mkdir -p "reports/anvil/tool-tests/$RUN_ID"
+              curl -sf --compressed "$BASE/raw/$RUN_ID/results/results.json" \
+                -o "reports/anvil/tool-tests/$RUN_ID/results.json" \
+                || rm -rf "reports/anvil/tool-tests/$RUN_ID"
+            done
+          ls reports/anvil/tool-tests
+
       # Bumping against a stale inventory is the one way this job can do
       # real damage - it would pin versions the instance no longer has. The
       # inventory is only refreshed by a successful run, so a week of failed
-      # deploys is exactly when that could happen.
-      - name: Check the committed inventory is fresh
+      # deploys is exactly when that could happen. Its age is the age of the
+      # run that fetched it, from the run id's -YYMMDD-HHMMSS.
+      - name: Check the inventory is fresh
         run: |
           INVENTORY=reports/anvil/testable-tool-ids.txt
           # inputs.* is empty on the schedule trigger - fall back to the
@@ -60,13 +82,15 @@ jobs:
             echo "::error::$INVENTORY is missing or empty - nothing to bump against"
             exit 1
           fi
-          COMMITTED=$(git log -1 --format=%ct -- "$INVENTORY")
-          if [ -z "$COMMITTED" ]; then
-            echo "::error::$INVENTORY has not changed within the fetched history - treating as stale"
+          RUN_ID=$(jq -r .run_id /tmp/inventory-source.json)
+          STAMP=$(echo "$RUN_ID" | grep -oE '[0-9]{6}-[0-9]{6}$' || true)
+          if [ -z "$STAMP" ]; then
+            echo "::error::Cannot date the inventory's run ($RUN_ID) - treating as stale"
             exit 1
           fi
-          AGE_DAYS=$(( ( $(date +%s) - COMMITTED ) / 86400 ))
-          echo "Inventory last updated $AGE_DAYS day(s) ago ($(wc -l < "$INVENTORY") tool IDs)"
+          RECORDED=$(date -u -d "20${STAMP:0:2}-${STAMP:2:2}-${STAMP:4:2} ${STAMP:7:2}:${STAMP:9:2}:${STAMP:11:2}" +%s)
+          AGE_DAYS=$(( ( $(date +%s) - RECORDED ) / 86400 ))
+          echo "Inventory from $RUN_ID, $AGE_DAYS day(s) old ($(wc -l < "$INVENTORY") tool IDs)"
           if [ "$AGE_DAYS" -gt "$MAX_AGE_DAYS" ]; then
             echo "::error::Inventory is $AGE_DAYS days old (limit $MAX_AGE_DAYS) - refusing to bump"
             exit 1

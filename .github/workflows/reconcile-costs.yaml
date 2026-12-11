@@ -2,9 +2,9 @@ name: Reconcile Rainstone Costs Against GCP Billing
 
 on:
   schedule:
-    # Daily at 14:37 UTC. Reconciles harness runs in docs/cost-data/costs.json
-    # whose timestamp is between 2 and 10 days old (so BigQuery billing export
-    # has settled) and that do not yet have a reconciliation file.
+    # Daily at 14:37 UTC. Reconciles the runs in the reports bucket's cost
+    # index whose timestamp is between 2 and 10 days old (so BigQuery
+    # billing export has settled) and that have no reconciliation yet.
     - cron: '37 14 * * *'
   workflow_dispatch:
     inputs:
@@ -14,13 +14,13 @@ on:
         default: ''
         type: string
       dry-run:
-        description: 'Print reconciliation summary without writing or committing files'
+        description: 'Print reconciliation summary without writing to the reports bucket'
         required: false
         default: false
         type: boolean
 
 permissions:
-  contents: write
+  contents: read
   id-token: write
 
 jobs:
@@ -51,13 +51,16 @@ jobs:
       - name: Install BigQuery client
         run: python -m pip install 'google-cloud-bigquery>=3,<4'
 
+      - name: Fetch cost data from the reports bucket
+        run: python3 .github/scripts/anvil_reports_bucket.py cost-data "$RUNNER_TEMP/cost-data" --instance anvil
+
       - name: Run BigQuery billing reconciliation
         shell: bash
         env:
           INPUT_RUN_ID: ${{ inputs.run-id || '' }}
           INPUT_DRY_RUN: ${{ inputs.dry-run && 'true' || 'false' }}
         run: |
-          ARGS=(--cost-data-dir docs/cost-data)
+          ARGS=(--cost-data-dir "$RUNNER_TEMP/cost-data")
           if [ -n "$INPUT_RUN_ID" ]; then
             ARGS+=(--run-id "$INPUT_RUN_ID" --force)
           fi
@@ -75,36 +78,17 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Commit and push reconciliation files
-        if: ${{ !(inputs.dry-run == true) }}
-        run: |
-          git config user.email "action@github.com"
-          git config user.name "GitHub Action"
-          git add docs/cost-data/reconciliation 2>/dev/null || true
-          if git diff --cached --quiet; then
-            echo "No reconciliation changes to commit"
-            exit 0
-          fi
-          git commit -m "Add GCP billing cost reconciliation from run ${{ github.run_id }}"
-          for attempt in 1 2 3 4 5; do
-            if git push origin main; then
-              exit 0
-            fi
-            echo "Push rejected (attempt $attempt/5) - rebasing onto origin/main and retrying"
-            git fetch origin main
-            git rebase origin/main
-            sleep 5
-          done
-          echo "::error::Failed to push reconciliation files to main after 5 attempts"
-          exit 1
-
-      # Reconciliations also go to the reports bucket while dashboards move
-      # there; the publish job below rebuilds the cost index to include them.
+      # Only reconciliations the bucket lacks are added; one already there is
+      # never rewritten, even by a dispatch with run-id. The publish job
+      # below rebuilds the cost index to include them.
       - name: Add new reconciliations to the reports bucket
         id: bucket
         if: ${{ !(inputs.dry-run == true) }}
-        continue-on-error: true
-        run: python3 .github/scripts/anvil_reports_bucket.py add-reconciliations docs/cost-data/reconciliation --instance anvil
+        env:
+          INPUT_RUN_ID: ${{ inputs.run-id || '' }}
+        run: |
+          python3 .github/scripts/anvil_reports_bucket.py add-reconciliations \
+            "$RUNNER_TEMP/cost-data/reconciliation" --instance anvil --requested "$INPUT_RUN_ID"
 
   publish:
     needs: reconcile-costs
@@ -113,5 +97,10 @@ jobs:
       contents: read
       id-token: write
     uses: ./.github/workflows/_publish.yaml
+    # briefs too, so this publish can stand in for a nightly's: the
+    # concurrency group cancels whichever publish is pending.
     with:
       instance: anvil
+      briefs: true
+    secrets:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}

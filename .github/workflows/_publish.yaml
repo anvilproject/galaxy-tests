@@ -2,6 +2,8 @@
 # (gs://galaxy-tool-tests-reports) from its per-run records, then points
 # <instance>/index/current.json at the new generation. Callers run it after
 # uploading a run or adding a late record such as a cost reconciliation.
+# With briefs, it also writes the results brief of any new run, which
+# needs the whole history and so cannot be written in the run itself.
 #
 # Serialized per instance. A concurrency group keeps one running and one
 # pending job and cancels an older pending one, which is harmless here:
@@ -16,18 +18,18 @@ on:
         description: 'Instance prefix in the bucket, e.g. anvil'
         type: string
         required: true
-      strict:
-        description: 'Fail the calling run when the rebuild fails; set when the bucket is the instance''s only dashboard source'
+      briefs:
+        description: 'Write the results brief of new runs (needs the GEMINI_API_KEY secret)'
         type: boolean
         default: false
+    secrets:
+      GEMINI_API_KEY:
+        required: false
 
 jobs:
   publish:
     name: Rebuild ${{ inputs.instance }} indexes
     runs-on: ubuntu-latest
-    # AnVIL's git-committed dashboards are still its primary copy, so by
-    # default a failed rebuild must not mark the calling run as failed.
-    continue-on-error: ${{ !inputs.strict }}
     concurrency:
       group: publish-${{ inputs.instance }}
       cancel-in-progress: false
@@ -44,7 +46,7 @@ jobs:
           python-version: '3.12'
 
       - name: Install dependencies
-        run: python -m pip install pyyaml
+        run: python -m pip install pyyaml requests
 
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v2
@@ -56,6 +58,12 @@ jobs:
         uses: google-github-actions/setup-gcloud@v2
 
       - name: Rebuild and publish indexes
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          BRIEFS: ${{ inputs.briefs }}
         run: |
-          python .github/scripts/anvil_reports_bucket.py rebuild \
-            --instance "${{ inputs.instance }}" --work "$RUNNER_TEMP/rebuild"
+          ARGS=(--instance "${{ inputs.instance }}" --work "$RUNNER_TEMP/rebuild")
+          if [ "$BRIEFS" = "true" ]; then
+            ARGS+=(--briefs)
+          fi
+          python .github/scripts/anvil_reports_bucket.py rebuild "${ARGS[@]}"

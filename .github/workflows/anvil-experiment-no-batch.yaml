@@ -6,8 +6,8 @@
 # _anvil-deploy-and-test.yaml, the job anvil-nightly.yaml runs, with
 # different deployment inputs: the harness, the pinned tool list and the
 # report pipeline are the nightly's and only the deployment differs, so a run
-# here is directly comparable with a nightly run or a warm-pool run. Reports
-# are never committed to main from here (commit-reports is fixed to false):
+# here is directly comparable with a nightly run or a warm-pool run. Runs are
+# never published from here (publish-reports is fixed to false):
 # the dashboards track the nightly configuration, and an experiment run would
 # be read as a regression or an improvement of it. Everything the run
 # produces is in its workflow artifact (results/ and logs/) for 90 days.
@@ -89,4 +89,4 @@ jobs:
       values-files: 'values/values.yml mixins/testing.yml mixins/ci-concurrency.yml mixins/debug.yml mixins/no-batch.yml'
       extra-vars: 'galaxy_job_max_cores=${{ inputs.job-max-cores }} galaxy_job_max_mem=${{ inputs.job-max-mem }}'
       experiment-label: 'no-batch'
-      commit-reports: false
+      publish-reports: false
