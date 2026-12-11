@@ -148,6 +148,17 @@ class OtherInstanceTest(unittest.TestCase):
             self.assertTrue((out / "raw" / run_id / "results/results.json").is_file())
 
 
+class UploadStagingTest(unittest.TestCase):
+    def test_logs_are_staged_apart_so_browsers_display_them(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            logs = Path(tmp) / "src/raw/r/logs"
+            for name in ("ansible.log", "probe.jsonl", "results.json", "web.log.gz"):
+                write(logs / name, "x")
+            staged = bucket.stage_for_upload(Path(tmp) / "src", Path(tmp) / "stage")
+            names = [sorted(p.name for p in tree.rglob("*") if p.is_file()) for tree in staged]
+            self.assertEqual(names, [["results.json"], ["ansible.log", "probe.jsonl"], ["web.log.gz"]])
+
+
 class LatestInventoryTest(unittest.TestCase):
     def test_orders_runs_by_timestamp_not_prefix(self):
         older_ci, newer_dispatch = "anvil-test-ci-261203-050000", "anvil-test-ea-261204-050000"

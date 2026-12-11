@@ -49,6 +49,10 @@ RECORD_CACHE = "public, max-age=86400"
 POINTER_CACHE = "no-cache"
 GENERATIONS_KEPT = 5
 STARTUP_LOG_NAMES = ("galaxy-web-startup.log.gz", "galaxy-web-startup.log")
+# gcloud guesses a type from the extension and has none for these, so
+# browsers would download the logs the dashboards link to.
+TEXT_SUFFIXES = (".log", ".jsonl")
+TEXT_TYPE = "text/plain; charset=utf-8"
 
 
 def gcloud(*args: str, capture: bool = False) -> str:
@@ -59,37 +63,47 @@ def gcloud(*args: str, capture: bool = False) -> str:
     return result.stdout if capture else ""
 
 
-def stage_for_upload(src: Path, stage: Path) -> tuple[Path, Path]:
-    """Split src into gzip-encoded and as-is trees (already-.gz files stay
-    as they are, or a download would hand back doubly compressed bytes)."""
-    encoded, plain = stage / "encoded", stage / "plain"
+def stage_for_upload(src: Path, stage: Path) -> tuple[Path, Path, Path]:
+    """Split src into gzip-encoded trees, plain text and everything else,
+    and an as-is tree (already-.gz files stay as they are, or a download
+    would hand back doubly compressed bytes)."""
+    encoded, text, plain = stage / "encoded", stage / "text", stage / "plain"
     for path in src.rglob("*"):
         if not path.is_file():
             continue
         rel = path.relative_to(src)
-        target = (plain if path.name.endswith(".gz") else encoded) / rel
+        if path.name.endswith(".gz"):
+            target = plain / rel
+        elif path.name.endswith(TEXT_SUFFIXES):
+            target = text / rel
+        else:
+            target = encoded / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         if path.name.endswith(".gz"):
             shutil.copy2(path, target)
         else:
             with open(path, "rb") as f_in, gzip.open(target, "wb") as f_out:
                 shutil.copyfileobj(f_in, f_out)
-    return encoded, plain
+    return encoded, text, plain
 
 
-def rsync_up(src: Path, dest: str, encoded: bool, cache_control: str) -> None:
+def rsync_up(src: Path, dest: str, encoded: bool, cache_control: str,
+             content_type: str = "") -> None:
     if not src.is_dir() or not any(src.rglob("*")):
         return
     args = ["rsync", str(src), dest, "--recursive", f"--cache-control={cache_control}"]
     if encoded:
         args.append("--content-encoding=gzip")
+    if content_type:
+        args.append(f"--content-type={content_type}")
     gcloud(*args)
 
 
 def upload_tree(src: Path, dest: str, cache_control: str) -> None:
     with tempfile.TemporaryDirectory() as tmp:
-        encoded, plain = stage_for_upload(src, Path(tmp))
+        encoded, text, plain = stage_for_upload(src, Path(tmp))
         rsync_up(encoded, dest, True, cache_control)
+        rsync_up(text, dest, True, cache_control, TEXT_TYPE)
         rsync_up(plain, dest, False, cache_control)
 
 
