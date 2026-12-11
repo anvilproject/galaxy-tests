@@ -7,19 +7,11 @@
   <meta name="description" content="{{ page.description | default: 'Automated Galaxy deployment and tool-test results for AnVIL.' }}">
   <link rel="icon" type="image/svg+xml" href="{{ '/favicon.svg' | relative_url }}">
   <script>
-    // Pages read their data either from the committed docs/*-data/
-    // directories next to them, or (front matter data_source: bucket) from
-    // the reports bucket. There, index files live in one generation named
-    // by <instance>/index/current.json, and per-run files under
-    // <instance>/runs/<run_id>/. Paths stay the git ones; this maps them.
+    // Pages read their data from the reports bucket. There, index files
+    // live in one generation named by <instance>/index/current.json, and
+    // per-run files under <instance>/runs/<run_id>/. Pages ask for the
+    // paths the data had when it was committed to docs/; this maps them.
     window.ttData = (function () {
-      var source = "{{ page.data_source | default: 'git' }}";
-      if (source !== "bucket") {
-        return {
-          fetch: function (path, options) { return fetch(path, options); },
-          href: function (url) { return url; }
-        };
-      }
       var requested = new URLSearchParams(location.search).get("instance") || "";
       var instance = /^[a-z0-9-]+$/.test(requested) ? requested : "anvil";
       var root = "https://storage.googleapis.com/galaxy-tool-tests-reports/" + instance + "/";

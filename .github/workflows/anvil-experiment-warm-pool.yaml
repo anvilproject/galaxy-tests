@@ -5,8 +5,8 @@
 # tool-test suite against the same mechanism).
 #
 # Counterpart of anvil-experiment-no-batch.yaml; see there for how the two
-# relate to the nightly through _anvil-deploy-and-test.yaml, and why reports are
-# never committed to main from here. The pooled runner is
+# relate to the nightly through _anvil-deploy-and-test.yaml, and why runs are
+# never published from here. The pooled runner is
 # not in the dev image yet: it ships in the anvil-test image that
 # galaxy-k8s-boot's anvil-test-mixin branch deploys through
 # mixins/anvil-test.yml (tag anvil-test-2026-09-5c4b8c7, which carries the
@@ -90,4 +90,4 @@ jobs:
       disable-postinstall-imports: true
       batch-pool-settings: '{"pool_enabled": ${{ inputs.pool-enabled }}, "pool_ttl_seconds": ${{ inputs.pool-ttl-seconds }}, "pool_max_size": ${{ inputs.pool-max-size }}}'
       experiment-label: ${{ inputs.pool-enabled && 'warm-pool' || 'batch-pool-off' }}
-      commit-reports: false
+      publish-reports: false

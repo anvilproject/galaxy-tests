@@ -25,7 +25,7 @@ test('overhead includes idle and teardown; CSV quotes delimiters',()=>{
  assert.equal(r.overhead,.5);assert.match(x.csv([r]),/"a,""b"/);
 });
 test('actual run aggregation conserves spending and job count',()=>{
- const fs=require('node:fs');const run=JSON.parse(fs.readFileSync('docs/cost-data/runs/anvil-test-ci-261027-110700.json'));
+ const fs=require('node:fs');const zlib=require('node:zlib');const run=JSON.parse(zlib.gunzipSync(fs.readFileSync(__dirname+'/fixtures/cost-run-anvil-test-ci-261027-110700.json.gz')));
  const rows=x.rows(run.jobs,'tools');assert.equal(rows.reduce((a,r)=>a+r.count,0),run.jobs.length);
  const sum=rows.reduce((a,r)=>a+(r.cost||0),0);assert.ok(Math.abs(sum-run.gcp_batch_total_cost)<.0001);
  assert.equal(x.sort(rows,'cost',false)[0].label,'iuc/shovill');

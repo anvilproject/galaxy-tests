@@ -1,5 +1,6 @@
 # Reusable deploy-and-test job: deploy Galaxy on one GCE VM via galaxy-k8s-boot,
-# run the AnVIL tool-test suite against it, and commit the reports to `main`.
+# run the AnVIL tool-test suite against it, and upload the run to the reports
+# bucket (gs://galaxy-tool-tests-reports), whose rebuild feeds the dashboards.
 #
 # Every input default reproduces the nightly configuration, which
 # anvil-nightly.yaml runs as is. The anvil-experiment-* workflows override
@@ -8,9 +9,9 @@
 # and keep the same harness, tool list and report pipeline, so their results
 # are directly comparable with a nightly run.
 #
-# Callers must pass `secrets: inherit` (GIT_TOKEN for the report push,
-# GEMINI_API_KEY for the results-brief summary) and grant the job
-# `contents: read` and `id-token: write`.
+# Callers must pass `secrets: inherit` (GEMINI_API_KEY for the results
+# brief, written by the publish job) and grant the job `contents: read` and
+# `id-token: write`.
 name: AnVIL deploy and tool tests (reusable)
 
 on:
@@ -82,8 +83,8 @@ on:
         description: 'Added to the VM''s GCE labels as experiment=<value> for billing attribution. Empty adds nothing.'
         type: string
         default: ''
-      commit-reports:
-        description: 'Commit this run''s reports and dashboard data to main. False still uploads them as a workflow artifact.'
+      publish-reports:
+        description: 'Upload this run to the reports bucket and rebuild the dashboards. False keeps only the workflow artifact.'
         type: boolean
         default: true
       # ----- realistic-workload benchmark instead of (or as well as) tool tests -----
@@ -123,23 +124,14 @@ jobs:
         id: instance
         run: echo "name=${{ inputs.instance-name }}-$(date -u +'%y%m%d-%H%M%S')" >> "$GITHUB_OUTPUT"
 
-      # A separate, plain clone of `main` that every report-generation step
-      # below operates in directly (via working-directory), rather than the
-      # checkout above: this workflow runs from whatever ref it was
-      # dispatched against, which won't always be main (e.g. a feature
-      # branch mid-review), so committing/pushing from that checkout could
-      # drag unrelated branch history into main. This also means the
-      # deploy-history/heatmap scripts see main's actual accumulated
-      # history to append to, instead of starting from an empty state every
-      # run. if: always() so it's ready for the final commit step even if a
-      # later step fails.
-      - name: Clone main for report generation
+      # The report generators write the repo layout they were built for
+      # (reports/anvil/, docs/*-data/). This tree holds only this run; the
+      # upload step turns it into the run's bucket records.
+      - name: Create the report tree
         if: always()
         run: |
-          rm -rf /tmp/main-clone
-          git clone --depth 1 --branch main \
-            "https://${GITHUB_ACTOR}:${{ secrets.GIT_TOKEN }}@github.com/${{ github.repository }}.git" \
-            /tmp/main-clone
+          rm -rf /tmp/report-tree
+          mkdir -p /tmp/report-tree
 
       # The same source is used twice: this checkout supplies the copy of
       # bin/launch_vm.sh that runs on the runner, and the VM's own
@@ -212,11 +204,11 @@ jobs:
       # -o jsonpath='{.data.job_conf\.yml}'` that Batch-routed jobs were
       # capped there, not by Batch/quota itself; PR galaxyproject/
       # galaxy-k8s-boot#97), then to 32 on galaxy-k8s-boot's dev branch once
-      # a worker-session-level trace (docs/parallelism-data) showed the
+      # a worker-session-level trace (the job parallelism chart) showed the
       # 16-slot pool actually hitting its cap ~65% of the time, not sitting
       # idle, then to 40 once 32 became the limiting factor again, and now
       # to 60 alongside parallel-tests below: a per-run destination
-      # breakdown (docs/parallelism-data, run 260908-111959) found 58-61 of
+      # breakdown (job parallelism chart, run 260908-111959) found 58-61 of
       # a scheduled run's ~198 tools route to gcp_batch, so a 32-wide outer
       # cap left local/k8s-routed tools unable to start at all until enough
       # of the batch-routed tools (sorted first - see
@@ -234,7 +226,7 @@ jobs:
       # client-side cap is no longer tied to this number: it is 40 while
       # this stays at 60, so the handler keeps headroom above whatever the
       # client asks of it. The dead zone this was raised to avoid is worth
-      # re-checking in docs/parallelism-data on the next run, since a
+      # re-checking in the job parallelism chart on the next run, since a
       # 40-wide cap filled with long batch-routed tools could bring it
       # back; simulation says makespan still improves, but simulation does
       # not model the two destinations separately. mixins/debug.yml sets cleanup_jobs: never, so job
@@ -257,7 +249,7 @@ jobs:
       # raising client/gcp_batch concurrency raises local-runner concurrency
       # too (they're fed by the same worker pool) - t2d-standard-8 was
       # already seeing local-runner jobs peak at 7 of 8 vCPUs at only
-      # 16-way parallelism (see docs/parallelism-data), so doubling
+      # 16-way parallelism (see the job parallelism chart), so doubling
       # concurrency without doubling the node would likely have made the
       # node itself the new bottleneck instead of gcp_batch.workers.
       #
@@ -390,7 +382,7 @@ jobs:
       - name: Save ansible-pull output under reports/anvil
         if: always()
         continue-on-error: true
-        working-directory: /tmp/main-clone
+        working-directory: /tmp/report-tree
         run: |
           DIR="reports/anvil/deployments/${{ steps.instance.outputs.name }}"
           mkdir -p "$DIR"
@@ -401,7 +393,7 @@ jobs:
       - name: Generate deploy-stage timing data
         if: always()
         continue-on-error: true
-        working-directory: /tmp/main-clone
+        working-directory: /tmp/report-tree
         run: python3 "${{ github.workspace }}/.github/scripts/anvil_generate_deploy_stages.py"
 
       # kubeconfig lives at /home/debian/.kube/config: the anvil branch's
@@ -478,14 +470,12 @@ jobs:
           kubectl logs -n galaxy deployment/galaxy-web --all-containers=true --prefix=true --tail=-1 \
             > logs/galaxy-web-startup.log 2>&1 || echo "Could not fetch galaxy-web startup log (see step output)" | tee -a logs/galaxy-web-startup.log
 
-      # gzip'd like the two continuously-captured logs, for the same
-      # repo-size reason - anvil_generate_galaxy_startup_stages.py checks
-      # for both this and the legacy uncompressed filename, so older
-      # committed runs keep working.
+      # gzip'd like the two continuously-captured logs;
+      # anvil_generate_galaxy_startup_stages.py reads either name.
       - name: Save Galaxy web handler startup log under reports/anvil
         if: always()
         continue-on-error: true
-        working-directory: /tmp/main-clone
+        working-directory: /tmp/report-tree
         run: |
           DIR="reports/anvil/deployments/${{ steps.instance.outputs.name }}"
           mkdir -p "$DIR"
@@ -599,7 +589,7 @@ jobs:
       - name: Generate Galaxy startup timing data
         if: always()
         continue-on-error: true
-        working-directory: /tmp/main-clone
+        working-directory: /tmp/report-tree
         run: python3 "${{ github.workspace }}/.github/scripts/anvil_generate_galaxy_startup_stages.py"
 
       # Unconditional (not gated on inputs.run-tests): deploy health is
@@ -610,17 +600,14 @@ jobs:
           python-version: '3.12'
 
       - name: Install reporting dependencies
-        run: python -m pip install matplotlib jinja2 pyyaml bioblend
+        run: python -m pip install pyyaml bioblend requests
 
       - name: Record deploy timing
         id: deploy-timing
-        working-directory: /tmp/main-clone
         run: |
           DURATION=$(( $(date -u +%s) - ${{ steps.deploy-start.outputs.epoch }} ))
           echo "Deploy took ${DURATION}s"
           echo "seconds=$DURATION" >> "$GITHUB_OUTPUT"
-          python "${{ github.workspace }}/.github/scripts/anvil_record_deployment.py" success "$DURATION" \
-            "https://github.com/anvilproject/galaxy-tests/actions/runs/${{ github.run_id }}"
 
       # The client tracks the server's release branch (instances/anvil.yml)
       # rather than a fixed commit: the server image tag moves too, and a
@@ -1418,7 +1405,7 @@ jobs:
       # Preserve raw test evidence independently of rendering or earlier failures.
       - name: Save raw results under reports/anvil
         if: ${{ always() && inputs.run-tests }}
-        working-directory: /tmp/main-clone
+        working-directory: /tmp/report-tree
         run: |
           SRC="${{ github.workspace }}/results/results.json"
           if [ -s "$SRC" ]; then
@@ -1436,21 +1423,15 @@ jobs:
 
       # logs/galaxy-web.log has been accumulating continuously since "Start
       # continuous Galaxy web/job pod log capture" above, and at 32-way
-      # parallelism routinely runs 55-60MB raw - close enough to GitHub's
-      # hard 100MB per-file push limit that one busier-than-usual run (the
-      # 2026-08-27 manual dispatch) tipped over it and got the whole push
-      # rejected (GH001), silently losing that run's report commit
-      # entirely. gzip first: text logs like this compress 5-10x, and
-      # nothing downstream reads this file programmatically (only
-      # galaxy-web-startup.log, a separate small early snapshot, is parsed
-      # by anvil_generate_galaxy_startup_stages.py) so there's no reader to
-      # update - it's committed compressed and read with zcat/gunzip when
-      # needed. if: always() so a failed deploy or a failed/skipped test
-      # run still gets whatever was captured before cleanup deletes the VM.
+      # parallelism routinely runs 55-60MB raw; it compresses 5-10x. Only
+      # its QueuePool count is read programmatically, into the run's
+      # signals.json. if: always() so a failed deploy or a failed/skipped
+      # test run still gets whatever was captured before cleanup deletes
+      # the VM.
       - name: Save Galaxy web handler logs under reports/anvil
         if: always()
         continue-on-error: true
-        working-directory: /tmp/main-clone
+        working-directory: /tmp/report-tree
         run: |
           DIR="reports/anvil/deployments/${{ steps.instance.outputs.name }}"
           mkdir -p "$DIR"
@@ -1467,7 +1448,7 @@ jobs:
       - name: Save Galaxy job handler logs under reports/anvil
         if: always()
         continue-on-error: true
-        working-directory: /tmp/main-clone
+        working-directory: /tmp/report-tree
         run: |
           DIR="reports/anvil/deployments/${{ steps.instance.outputs.name }}"
           mkdir -p "$DIR"
@@ -1476,7 +1457,7 @@ jobs:
       - name: Save Rainstone pod logs under reports/anvil
         if: always()
         continue-on-error: true
-        working-directory: /tmp/main-clone
+        working-directory: /tmp/report-tree
         run: |
           DIR="reports/anvil/deployments/${{ steps.instance.outputs.name }}"
           mkdir -p "$DIR"
@@ -1531,7 +1512,7 @@ jobs:
       - name: Save connection-path evidence under reports/anvil
         if: always()
         continue-on-error: true
-        working-directory: /tmp/main-clone
+        working-directory: /tmp/report-tree
         run: |
           DIR="reports/anvil/deployments/${{ steps.instance.outputs.name }}"
           mkdir -p "$DIR"
@@ -1545,28 +1526,23 @@ jobs:
           done
           true
 
-      # results.xunit isn't copied here - nothing downstream reads it
-      # (confirmed by grep; only planemo ever generates it), and it's
-      # still fully available via the "Upload results as a workflow
-      # artifact" step below regardless. results.html *is* copied here,
-      # transiently: the raster-data step below still needs to read it
-      # from this path to produce the single copy that actually gets
-      # committed (docs/tool-tests/<run_id>/results.html, the one GitHub
-      # Pages serves) - removed again right after, see "Remove redundant
-      # results.html copy".
+      # results.xunit isn't copied here - nothing downstream reads it, and
+      # the workflow artifact keeps it. results.html is copied transiently:
+      # the raster-data step reads it from here and writes the copy the
+      # run's records take (docs/tool-tests/<run_id>/results.html); see
+      # "Remove redundant results.html copy".
       - name: Save HTML report under reports/anvil
         if: ${{ inputs.run-tests }}
-        working-directory: /tmp/main-clone
+        working-directory: /tmp/report-tree
         run: |
           DIR="reports/anvil/tool-tests/${{ steps.instance.outputs.name }}"
           mkdir -p "$DIR"
           cp "${{ github.workspace }}/results/results.html" "$DIR/"
 
-      # Two inventories of what this instance had, as rolling files rather
-      # than per-run copies: they are far larger than the tested subset, and
-      # what is worth keeping is the night-to-night delta, which git stores
-      # anyway. Their diffs are also the only record of what the CVMFS bundle
-      # gained or lost on a given night.
+      # Two inventories of what this instance had. The run's records keep
+      # them (runs/<run_id>/inventory/), and the rebuild copies the newest
+      # into latest/; consecutive runs' copies are the only record of what
+      # the CVMFS bundle gained or lost on a given night.
       #
       # testable-tool-ids.txt is tests_summary, already fetched for the
       # pinned-list pre-flight - the set a run can draw from, and what
@@ -1577,7 +1553,7 @@ jobs:
       # Separating those needs both lists, so both are kept.
       - name: Save the instance's tool inventories
         if: ${{ inputs.run-tests }}
-        working-directory: /tmp/main-clone
+        working-directory: /tmp/report-tree
         env:
           KEY: ${{ steps.api-key.outputs.key }}
           GALAXY_URL: http://${{ steps.vm-ip.outputs.ip }}/galaxy/
@@ -1589,12 +1565,12 @@ jobs:
             sort "$SRC" > reports/anvil/testable-tool-ids.txt
             echo "Recorded $(wc -l < reports/anvil/testable-tool-ids.txt) testable tool IDs"
           else
-            echo "No testable-tool-ids.txt from this run - leaving the committed inventory as is"
+            echo "No testable-tool-ids.txt from this run"
           fi
 
           # in_panel=false gives a flat list of every tool rather than the
           # nested panel sections. Advisory data, so a failure here must not
-          # fail the run or blank the committed copy.
+          # fail the run.
           if curl -sf --max-time 120 -H "x-api-key: $KEY" \
                "${GALAXY_URL}api/tools?in_panel=false" \
                | python3 -c "import json, sys; print('\n'.join(sorted(t['id'] for t in json.load(sys.stdin) if isinstance(t, dict) and t.get('id'))))" \
@@ -1602,7 +1578,7 @@ jobs:
             cp /tmp/installed-tool-ids.txt reports/anvil/installed-tool-ids.txt
             echo "Recorded $(wc -l < reports/anvil/installed-tool-ids.txt) installed tool IDs"
           else
-            echo "Could not fetch the installed tool list - leaving the committed copy as is"
+            echo "Could not fetch the installed tool list"
           fi
 
       # The VM is deleted at run end, and the empty-output
@@ -1618,7 +1594,7 @@ jobs:
         if: ${{ inputs.run-tests }}
         continue-on-error: true
         timeout-minutes: 25
-        working-directory: /tmp/main-clone
+        working-directory: /tmp/report-tree
         env:
           KEY: ${{ steps.api-key.outputs.key }}
           # The same base URL the test client used, so the external column
@@ -1635,7 +1611,7 @@ jobs:
       # one (see anvil_generate_parallelism_data.py's docstring).
       - name: Generate job-parallelism trace data
         if: ${{ inputs.run-tests }}
-        working-directory: /tmp/main-clone
+        working-directory: /tmp/report-tree
         run: python "${{ github.workspace }}/.github/scripts/anvil_generate_parallelism_data.py"
 
       # Same job.job_metrics source as the parallelism trace above, but
@@ -1643,54 +1619,22 @@ jobs:
       # Gantt chart, instead of a concurrency step function.
       - name: Generate GCP Batch job runtime data
         if: ${{ inputs.run-tests }}
-        working-directory: /tmp/main-clone
+        working-directory: /tmp/report-tree
         run: python "${{ github.workspace }}/.github/scripts/anvil_generate_job_runtime_data.py"
 
-      # Full run history, no window cap - the renderer (docs/raster.html)
-      # decides how much to show and how far prev/next/deep-links can
-      # reach. Also copies each run's results.html into docs/tool-tests/,
-      # which the README step below links to directly.
+      # This run's raster rows and inspector detail; the rebuild combines
+      # every run's. Also copies results.html into docs/tool-tests/.
       - name: Generate tool x run raster data
         if: ${{ inputs.run-tests }}
-        working-directory: /tmp/main-clone
+        working-directory: /tmp/report-tree
         run: python "${{ github.workspace }}/.github/scripts/anvil_generate_raster_data.py"
 
-      # The step above already copied it to docs/tool-tests/<run_id>/,
-      # which is what actually needs committing (GitHub Pages serves from
-      # docs/). This copy was only ever a relay for that step to read from -
-      # committing both was a byte-identical duplicate every run.
+      # The step above copied it to docs/tool-tests/<run_id>/, which the
+      # records take; this one would otherwise be uploaded again as raw.
       - name: Remove redundant results.html copy
         if: ${{ inputs.run-tests }}
-        working-directory: /tmp/main-clone
+        working-directory: /tmp/report-tree
         run: rm -f "reports/anvil/tool-tests/${{ steps.instance.outputs.name }}/results.html"
-
-      # Reads docs/raster-data/{manifest,matrix}.json and per-run
-      # detail.json written by the step above - must run after it.
-      - name: Generate results-brief incident analysis data
-        if: ${{ inputs.run-tests }}
-        working-directory: /tmp/main-clone
-        run: python "${{ github.workspace }}/.github/scripts/anvil_generate_analysis_data.py"
-
-      # Reads the analysis.json just written above and asks Gemini to
-      # prose-ify it into a short, plain-English verdict for the top of
-      # results-brief.html - see anvil_generate_brief_summary.py's own
-      # docstring for why this doesn't have the model do any clustering
-      # or classification itself. Best-effort: an LLM/API hiccup shouldn't
-      # fail the whole run over what's an advisory summary, not source data.
-      - name: Generate LLM summary for results-brief page
-        if: ${{ inputs.run-tests }}
-        continue-on-error: true
-        working-directory: /tmp/main-clone
-        env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: python "${{ github.workspace }}/.github/scripts/anvil_generate_brief_summary.py"
-
-      - name: Update reports/anvil/README.md
-        if: ${{ inputs.run-tests }}
-        working-directory: /tmp/main-clone
-        run: |
-          RUN_HTML_URL="https://anvilproject.github.io/galaxy-tests/tool-tests/${{ steps.instance.outputs.name }}/results.html"
-          python "${{ github.workspace }}/.github/scripts/anvil_update_readme.py" "${{ steps.instance.outputs.name }}" "$RUN_HTML_URL"
 
       # Has to run here, before "Delete VM" - it queries the live Rainstone
       # API on the instance for this run's main-VM and GCP Batch compute costs
@@ -1701,7 +1645,7 @@ jobs:
         id: estimate-cost
         if: always()
         continue-on-error: true
-        working-directory: /tmp/main-clone
+        working-directory: /tmp/report-tree
         env:
           DEPLOY_START_EPOCH: ${{ steps.deploy-start.outputs.epoch }}
           RAINSTONE_API_URL: http://${{ steps.vm-ip.outputs.ip }}/galaxy/costs/api
@@ -1732,7 +1676,7 @@ jobs:
       - name: Save Rainstone snapshot
         if: always()
         continue-on-error: true
-        working-directory: /tmp/main-clone
+        working-directory: /tmp/report-tree
         env:
           INSTANCE_NAME: ${{ steps.instance.outputs.name }}
           GITHUB_RUN_ID: ${{ github.run_id }}
@@ -1837,90 +1781,31 @@ jobs:
           cp "$LOGS_DIR/rainstone-snapshot.manifest.json" "$DIR/rainstone-snapshot.manifest.json"
           rm -f "$RAW_SQL"
 
-      # Raw per-run artifacts (deployment logs, results.json) are useful
-      # for digging into a specific run shortly after it happens, not
-      # something anyone browses months later - each run's own workflow
-      # artifact upload (below) already covers that need independently of
-      # git, kept by GitHub for 90 days by default. Left uncommitted-
-      # forever, they're what made this repo's clone/checkout slow (see
-      # anvil_prune_old_raw_reports.py's docstring). Deliberately doesn't
-      # touch docs/ (raster-data/analysis-data/parallelism-data/job-
-      # runtime-data) or deployments.{json,html,svg} - those are the small,
-      # derived data that actually power the historical dashboards, kept
-      # forever by design. if: always() - this is repo housekeeping,
-      # unrelated to whether this particular run tested tools.
-      - name: Prune old raw per-run reports
-        if: always()
-        continue-on-error: true
-        working-directory: /tmp/main-clone
-        run: python "${{ github.workspace }}/.github/scripts/anvil_prune_old_raw_reports.py"
-
-      # if: always() so deploy-health metrics (from "Record deploy timing"
-      # above) still get committed even when tests were skipped or failed -
-      # deployments.json/svg/html are already written by that point
-      # regardless of inputs.run-tests. All prior report-generation steps
-      # above wrote directly into /tmp/main-clone, so this just commits
-      # whatever's there. inputs.commit-reports false leaves main untouched
-      # (the workflow artifact below still has everything) - for throwaway
-      # experiment runs that should not land in the dashboards.
-      - name: Commit and push reports to main
-        if: ${{ always() && inputs.commit-reports }}
-        working-directory: /tmp/main-clone
-        run: |
-          git config user.email "action@github.com"
-          git config user.name "GitHub Action"
-          git add reports/anvil docs/tool-tests docs/raster-data docs/deploy-data docs/analysis-data docs/parallelism-data docs/job-runtime-data docs/cost-data 2>/dev/null || true
-          if git diff --cached --quiet; then
-            echo "No report changes to commit"
-            exit 0
-          fi
-          git commit -m "Update anvil reports from run ${{ github.run_id }}"
-          # This job runs for hours, so by the time it pushes, main has
-          # often moved (other CI report commits, unrelated human commits).
-          # A plain push then gets rejected as non-fast-forward - rebase
-          # onto the current main and retry rather than losing the run's
-          # reports outright.
-          for attempt in 1 2 3 4 5; do
-            if git push origin main; then
-              exit 0
-            fi
-            echo "Push rejected (attempt $attempt/5) - main moved during this run; rebasing and retrying"
-            git fetch origin main
-            git rebase origin/main
-            sleep 5
-          done
-          echo "::error::Failed to push reports to main after 5 attempts"
-          exit 1
-
-      # While dashboards move to the reports bucket, each run goes to both
-      # git (above) and the bucket. Best-effort until the bucket is the only
-      # copy; the publish job below then rebuilds the bucket's indexes.
+      # The bucket is the run's only stored copy; the publish job below
+      # then rebuilds the dashboards from it.
       #
-      # The inventory files in the clone are the previously committed ones
-      # unless this run fetched both afresh; attaching stale ones would move
-      # latest/ to this run and hide a streak of failed deploys from the
-      # version bump's staleness check.
+      # Inventories are attached only when this run fetched both: attaching
+      # a partial one would move latest/ to this run and hide a streak of
+      # failed deploys from the version bump's staleness check.
       #
-      # The deployment outcome is written here rather than taken from
-      # deployments.json, which only ever records successful deploys.
+      # The deployment outcome, failures included, is written here.
       - name: Upload this run to the reports bucket
-        if: ${{ always() && inputs.commit-reports && steps.instance.outputs.name != '' }}
-        continue-on-error: true
+        if: ${{ always() && inputs.publish-reports && steps.instance.outputs.name != '' }}
         env:
           RUN_ID: ${{ steps.instance.outputs.name }}
           DEPLOY_SECONDS: ${{ steps.deploy-timing.outputs.seconds }}
           VM_LAUNCHED: ${{ steps.vm-ip.outcome == 'success' }}
           GALAXY_RESPONDED: ${{ steps.api.outcome == 'success' }}
         run: |
-          if [ ! -d /tmp/main-clone ]; then
-            echo "No report clone - nothing to upload"
+          if [ ! -d /tmp/report-tree ]; then
+            echo "No report tree - nothing to upload"
             exit 0
           fi
           INVENTORY=()
           if [ -s "${{ github.workspace }}/logs/testable-tool-ids.txt" ] && [ -s /tmp/installed-tool-ids.txt ]; then
             INVENTORY=(--inventory-run "$RUN_ID")
           fi
-          python - "$RUNNER_TEMP/deployment.json" <<'PY'
+          python3 - "$RUNNER_TEMP/deployment.json" <<'PY'
           import json, os, sys
           seconds = os.environ["DEPLOY_SECONDS"]
           json.dump({
@@ -1932,9 +1817,9 @@ jobs:
           }, open(sys.argv[1], "w"))
           PY
           RECORDS="$RUNNER_TEMP/run-records"
-          python .github/scripts/anvil_run_records.py "$RECORDS" --root /tmp/main-clone \
+          python3 .github/scripts/anvil_run_records.py "$RECORDS" --root /tmp/report-tree \
             --run-id "$RUN_ID" "${INVENTORY[@]}" --deployment "$RUNNER_TEMP/deployment.json"
-          python .github/scripts/anvil_reports_bucket.py upload "$RECORDS" --instance anvil
+          python3 .github/scripts/anvil_reports_bucket.py upload "$RECORDS" --instance anvil
 
       - name: Upload results as a workflow artifact
         if: always()
@@ -1954,13 +1839,16 @@ jobs:
 
   publish:
     needs: deploy-and-test
-    if: ${{ always() && inputs.commit-reports }}
+    if: ${{ always() && inputs.publish-reports }}
     permissions:
       contents: read
       id-token: write
     uses: ./.github/workflows/_publish.yaml
     with:
       instance: anvil
+      briefs: true
+    secrets:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
 
   # A lost hosted runner cannot execute its own always() teardown steps.
   # Use a fresh runner after the deployment job ends, including on failure.

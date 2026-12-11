@@ -23,10 +23,15 @@ add-reconciliations: uploads cost reconciliations, which arrive days after
 their run, as runs/<run_id>/cost-reconciliation.json - only those the
 bucket does not have yet, so an existing record is never rewritten.
 
+cost-data: lays out the current generation's costs.json and every run's
+cost records as anvil_reconcile_costs.py reads them (costs.json, runs/,
+reconciliation/), so it skips runs already reconciled.
+
 Usage: anvil_reports_bucket.py upload RECORDS_DIR --instance NAME [--source S]
        anvil_reports_bucket.py add-reconciliations DIR --instance NAME
+       anvil_reports_bucket.py cost-data OUT_DIR --instance NAME
        anvil_reports_bucket.py rebuild --instance NAME [--work DIR]
-                                       [--local-only OUT_DIR]
+                                       [--local-only OUT_DIR] [--briefs]
 """
 
 import argparse
@@ -41,6 +46,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+import anvil_bucket_briefs as bucket_briefs  # noqa: E402
 import anvil_generate_deploy_stages as deploy_stages  # noqa: E402
 
 BUCKET = "galaxy-tool-tests-reports"
@@ -129,7 +135,7 @@ def upload(records_dir: Path, instance: str, source: str) -> None:
     print(f"Uploaded {len(run_ids)} run(s) to {prefix}/runs/")
 
 
-def add_reconciliations(reconciliation_dir: Path, instance: str) -> int:
+def add_reconciliations(reconciliation_dir: Path, instance: str, requested: str = "") -> int:
     prefix = f"gs://{BUCKET}/{instance}/runs"
     try:
         listing = gcloud("ls", f"{prefix}/*/cost-reconciliation.json", capture=True)
@@ -137,6 +143,9 @@ def add_reconciliations(reconciliation_dir: Path, instance: str) -> int:
         listing = ""
     present = {line.rsplit("/", 2)[-2] for line in listing.split()}
     new = sorted(p for p in reconciliation_dir.glob("*.json") if p.stem not in present)
+    if requested and requested in present:
+        print(f"::warning::{requested} already has a reconciliation in the bucket; "
+              "records are never replaced, so the new one was not stored")
     with tempfile.TemporaryDirectory() as tmp:
         for path in new:
             target = Path(tmp) / "runs" / path.stem / "cost-reconciliation.json"
@@ -145,6 +154,23 @@ def add_reconciliations(reconciliation_dir: Path, instance: str) -> int:
         upload_tree(Path(tmp), f"gs://{BUCKET}/{instance}", RECORD_CACHE)
     print(f"Added {len(new)} reconciliation(s)")
     return len(new)
+
+
+def cost_data(out: Path, instance: str) -> None:
+    prefix = f"gs://{BUCKET}/{instance}"
+    pointer = json.loads(gcloud("cat", f"{prefix}/index/current.json", capture=True))
+    (out / "runs").mkdir(parents=True, exist_ok=True)
+    (out / "reconciliation").mkdir(exist_ok=True)
+    gcloud("cp", f"{prefix}/index/gen/{pointer['generation']}/cost-data/costs.json", str(out / "costs.json"))
+    with tempfile.TemporaryDirectory() as tmp:
+        gcloud("rsync", f"{prefix}/runs", tmp, "--recursive",
+               "--exclude=^(?!.*/cost(-reconciliation)?\\.json$).*")
+        for path in Path(tmp).glob("*/cost.json"):
+            shutil.copy(path, out / "runs" / f"{path.parent.name}.json")
+        for path in Path(tmp).glob("*/cost-reconciliation.json"):
+            shutil.copy(path, out / "reconciliation" / f"{path.parent.name}.json")
+    print(f"Cost data for {len(list((out / 'runs').iterdir()))} run(s), "
+          f"{len(list((out / 'reconciliation').iterdir()))} already reconciled")
 
 
 def load(path: Path, default=None):
@@ -173,7 +199,7 @@ def deploy_stage_runs(entries: dict[str, dict], raw: set[str]) -> list[dict]:
         name for name, _ in sorted(totals.items(), key=lambda kv: -kv[1])[: deploy_stages.MAX_INDIVIDUAL_STAGES]
     }
     runs = []
-    for run_id in sorted(entries):
+    for run_id in sorted(entries, key=run_order):
         if run_id in full:
             run = {
                 "run_id": run_id,
@@ -194,7 +220,7 @@ def deploy_stage_runs(entries: dict[str, dict], raw: set[str]) -> list[dict]:
 
 def startup_stage_runs(entries: dict[str, dict], raw: set[str]) -> list[dict]:
     runs = []
-    for run_id in sorted(entries):
+    for run_id in sorted(entries, key=run_order):
         if "startup_stages" not in entries[run_id]:
             continue
         run = dict(entries[run_id]["startup_stages"])
@@ -209,7 +235,10 @@ def startup_stage_runs(entries: dict[str, dict], raw: set[str]) -> list[dict]:
 def build_generation(runs_dir: Path, out: Path, raw: set[str]) -> list[str]:
     """Write every index from runs_dir's complete runs into out. Returns the
     run ids included."""
-    complete = sorted(p.name for p in runs_dir.iterdir() if (p / "complete.json").is_file())
+    # In time order: the run id's prefix is a dispatch input, so sorting by
+    # name would misplace a run named differently from the nightly.
+    complete = sorted((p.name for p in runs_dir.iterdir() if (p / "complete.json").is_file()),
+                      key=run_order)
     entries = {run_id: load(runs_dir / run_id / "entries.json", {}) for run_id in complete}
 
     raster_runs = [r for r in complete if "raster_manifest" in entries[r]]
@@ -312,8 +341,24 @@ def prune_generations(instance: str, keep: str) -> None:
         print(f"Pruned {len(stale)} old generation(s)")
 
 
-def rebuild(instance: str, work: Path, local_only: Path | None) -> None:
+def store_brief(instance: str, run_id: str, path: Path) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        tree = Path(tmp) / "runs" / run_id
+        tree.mkdir(parents=True)
+        shutil.copy(path, tree / "brief.json")
+        upload_tree(Path(tmp), f"gs://{BUCKET}/{instance}", RECORD_CACHE)
+
+
+def fetch_results(instance: str, raw: set[str], run_id: str, path: Path) -> None:
+    name = f"raw/{run_id}/results/results.json"
+    if name in raw:
+        gcloud("cp", f"gs://{BUCKET}/{instance}/{name}", str(path))
+
+
+def rebuild(instance: str, work: Path, local_only: Path | None, briefs: bool) -> None:
     prefix = f"gs://{BUCKET}/{instance}"
+    # Absolute: the brief generator runs in a subdirectory of it.
+    work = work.resolve()
     runs_dir = work / "runs"
     runs_dir.mkdir(parents=True, exist_ok=True)
     gcloud("rsync", f"{prefix}/runs", str(runs_dir), "--recursive",
@@ -323,6 +368,15 @@ def rebuild(instance: str, work: Path, local_only: Path | None) -> None:
     generation = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     out = local_only or (work / "gen" / generation)
     complete = build_generation(runs_dir, out, raw)
+    if briefs and not local_only:
+        written = bucket_briefs.write_briefs(
+            runs_dir, out, work,
+            lambda run_id, path: fetch_results(instance, raw, run_id, path),
+            lambda run_id, path: store_brief(instance, run_id, path),
+        )
+        if written:
+            shutil.rmtree(out)
+            build_generation(runs_dir, out, raw)
     print(f"Built generation {generation} from {len(complete)} complete run(s)")
     if local_only:
         return
@@ -354,21 +408,29 @@ def main() -> None:
     rc = sub.add_parser("add-reconciliations")
     rc.add_argument("reconciliation_dir", type=Path)
     rc.add_argument("--instance", required=True)
+    rc.add_argument("--requested", default="", help="A run reconciled on request, to warn if it was not stored")
+    cd = sub.add_parser("cost-data")
+    cd.add_argument("out_dir", type=Path)
+    cd.add_argument("--instance", required=True)
     rb = sub.add_parser("rebuild")
     rb.add_argument("--instance", required=True)
     rb.add_argument("--work", type=Path, default=Path(tempfile.gettempdir()) / "reports-rebuild")
     rb.add_argument("--local-only", type=Path, help="Build into this directory without publishing")
+    rb.add_argument("--briefs", action="store_true",
+                    help="Write missing results briefs (needs GEMINI_API_KEY)")
     args = parser.parse_args()
 
     if args.command == "upload":
         upload(args.records_dir, args.instance, args.source)
+    elif args.command == "cost-data":
+        cost_data(args.out_dir, args.instance)
     elif args.command == "add-reconciliations":
-        added = add_reconciliations(args.reconciliation_dir, args.instance)
+        added = add_reconciliations(args.reconciliation_dir, args.instance, args.requested)
         if os.environ.get("GITHUB_OUTPUT"):
             with open(os.environ["GITHUB_OUTPUT"], "a") as f:
                 f.write(f"added={added}\n")
     else:
-        rebuild(args.instance, args.work, args.local_only)
+        rebuild(args.instance, args.work, args.local_only, args.briefs)
 
 
 if __name__ == "__main__":
