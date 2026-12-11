@@ -62,6 +62,10 @@ THINKING_LEVEL_DEFAULT = "medium"
 # repeated daily investigation.
 INVESTIGATE_MIN_STREAK = 2
 INVESTIGATE_MAX_STREAK = 7
+# Tools investigated with full evidence; the rest are only named. A new
+# instance can start with dozens failing (CFDE had 33), which would make
+# every brief a long, near-identical list.
+INVESTIGATE_CAP = 12
 HISTORY_WINDOW = 14
 FAILING_TESTS_CAP = 4
 JOB_EVIDENCE_CAP = 2
@@ -91,8 +95,8 @@ RAW_SAMPLE_CHARS = 600
 
 SYSTEM_INSTRUCTION = """\
 <role>
-You are the first-pass analyst for a nightly job that deploys a Galaxy
-server and runs tool tests against it. The dashboard already shows
+You are the first-pass analyst for a nightly job that runs tool tests
+against a Galaxy server; server says which one and how it is run. The dashboard already shows
 which tools failed, when, and how often. Your value is the diagnosis:
 why a tool fails and what to do about it. Readers use your brief as the
 starting point for a deeper investigation, so give them a conclusion
@@ -101,6 +105,7 @@ and the evidence for it, not a recap.
 
 <input>
 A JSON object computed by deterministic code from the run's results.
+- server: the Galaxy under test, and what is and is not known about it.
 - deployment_version_changes, shared_incidents,
   run_level_signals.queuepool_timeout_count (database connection-pool
   exhaustion in the server log; null means not checked).
@@ -119,6 +124,8 @@ A JSON object computed by deterministic code from the run's results.
 - first_failures: failing this run after passing the previous one; most
   clear by the next run.
 - long_standing: failing for more than 7 runs in a row.
+- investigate_not_detailed: further tools in the same state as
+  investigate, without evidence (only present when there are many).
 - recovered_after_streak, known_issues_now_passing.
 </input>
 
@@ -151,7 +158,8 @@ need attention, each with its likely cause in a few words. Mention a
 core version change or shared incident if there is one. Treat
 first_failures in at most one short clause as likely transient, unless
 one arrived with a version change. Cite tracked and long_standing tools
-in one short clause as known. Name any known_issues_now_passing as
+in one short clause as known. If investigate_not_detailed is present,
+say in one short clause how many more tools are failing repeatedly. Name any known_issues_now_passing as
 passing again, so their known-issue entry can be removed. If nothing
 needs attention, say so in one sentence.
 
@@ -802,6 +810,12 @@ def tool_tiers(
             tiers["long_standing"].append({"tool": name, "consecutive_failing_runs": streak})
 
     tiers["investigate"].sort(key=lambda t: (-t["consecutive_failing_runs"], t["tool"]))
+    overflow = tiers["investigate"][INVESTIGATE_CAP:]
+    if overflow:
+        tiers["investigate"] = tiers["investigate"][:INVESTIGATE_CAP]
+        tiers["investigate_not_detailed"] = [
+            {"tool": t["tool"], "consecutive_failing_runs": t["consecutive_failing_runs"]} for t in overflow
+        ]
     return tiers
 
 
@@ -1000,6 +1014,8 @@ def main() -> None:
     parser.add_argument("--out", default=OUT_PATH_DEFAULT)
     parser.add_argument("--matrix-json", default=MATRIX_PATH_DEFAULT)
     parser.add_argument("--known-issues", default=KNOWN_ISSUES_PATH_DEFAULT, help="Empty to ignore known issues")
+    parser.add_argument("--server-context", default="",
+                        help="What the Galaxy under test is (instances/<name>.yml brief_context)")
     parser.add_argument("--facts-only", action="store_true", help="Print the facts sent to the model and stop")
     parser.add_argument("--instruction-file", help="Use this system instruction instead of the built-in one")
     parser.add_argument("--no-save", action="store_true", help="Print the brief without writing --out")
@@ -1014,6 +1030,8 @@ def main() -> None:
             matrix = json.load(f)
 
     facts = build_facts(analysis, args.run_id, matrix, load_known_issues(args.known_issues))
+    if args.server_context:
+        facts = {"server": args.server_context, **facts}
     if args.facts_only:
         print(json.dumps(facts, indent=1))
         return

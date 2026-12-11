@@ -355,6 +355,14 @@ def fetch_results(instance: str, raw: set[str], run_id: str, path: Path) -> None
         gcloud("cp", f"gs://{BUCKET}/{instance}/{name}", str(path))
 
 
+def brief_context(instance: str) -> str:
+    # Imported here: a failed deploy uploads with this module before any
+    # pip install has run.
+    import yaml
+    with open(SCRIPTS_DIR.parents[1] / "instances" / f"{instance}.yml") as f:
+        return yaml.safe_load(f).get("brief_context", "")
+
+
 def rebuild(instance: str, work: Path, local_only: Path | None, briefs: bool) -> None:
     prefix = f"gs://{BUCKET}/{instance}"
     # Absolute: the brief generator runs in a subdirectory of it.
@@ -370,7 +378,7 @@ def rebuild(instance: str, work: Path, local_only: Path | None, briefs: bool) ->
     complete = build_generation(runs_dir, out, raw)
     if briefs and not local_only:
         written = bucket_briefs.write_briefs(
-            runs_dir, out, work,
+            runs_dir, out, work, brief_context(instance),
             lambda run_id, path: fetch_results(instance, raw, run_id, path),
             lambda run_id, path: store_brief(instance, run_id, path),
         )
