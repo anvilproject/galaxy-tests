@@ -1,6 +1,18 @@
 # Read by cfde-nightly.yaml. The bot's API key is the repo secret
 # CFDE_BOT_API_KEY, never stored here.
 name: cfde
+# Shown in the dashboards' instance switcher. dashboards lists the tabs
+# this instance has; docs/_data/instances.json must match (a test checks).
+# No deployment stages or costs: nothing is deployed, and it does not run
+# on our cloud.
+label: CFDE Workspace
+dashboards: [raster, results-brief]
+# What the results brief's model is told about the server under test.
+brief_context: >-
+  The CFDE Workspace Galaxy, a shared production server hosted at TACC.
+  Nothing is deployed for the run; tests run as a non-admin account, a
+  few jobs at a time, alongside real users. Server logs are not
+  available, and the Galaxy version is the only component version known.
 galaxy_url: https://galaxy.cfdeworkspace.org/
 tool_list: tool-lists/cfde/scheduled.txt
 # Tools tested at once, and test cases per tool at once: at most 8

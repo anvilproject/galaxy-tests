@@ -16,7 +16,9 @@ are published as dashboards:
 - [Costs](https://tool-tests.anvilproject.org/costs.html): the GCP cost of
   each AnVIL run, checked against billing
 
-Add `?instance=cfde` to a dashboard's address for the CFDE instance.
+The Instance menu in each dashboard's header switches between instances
+(or add `?instance=cfde` to the address); an instance shows only the
+tabs it has data for.
 
 ## Instances
 
@@ -85,6 +87,8 @@ To preview the dashboards locally (needs `python-liquid` and `PyYAML`):
 then open <http://localhost:8000/raster.html>. The bucket accepts requests
 from that address.
 
-To add an instance: write `instances/<name>.yml` and a tool list, store the
+To add an instance: write `instances/<name>.yml` (with its `label`,
+`dashboards` and `brief_context`) and a tool list, add it to
+`docs/_data/instances.json` (a test checks the two match), store the
 account's API key as a repository secret, and add a workflow modelled on
 `cfde-nightly.yaml`.

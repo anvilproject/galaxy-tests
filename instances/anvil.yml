@@ -2,6 +2,15 @@
 # workflow's input defaults; they move here as the multi-instance plan
 # proceeds.
 name: anvil
+# Shown in the dashboards' instance switcher. dashboards lists the tabs
+# this instance has; docs/_data/instances.json must match (a test checks).
+label: AnVIL
+dashboards: [raster, results-brief, deploy-stages, costs]
+# What the results brief's model is told about the server under test.
+brief_context: >-
+  A Galaxy deployed fresh for this run on one GCE VM (single-node RKE2,
+  Helm chart), with larger jobs routed to GCP Batch, and deleted after the
+  run. Component versions and server logs are available.
 # Galaxy ref the galaxy-tool-test client is installed from
 # (install_tool_test_client.sh). Keep it on the release line of the server
 # image tag in galaxy-k8s-boot's values/values.yml (26.2-auto).

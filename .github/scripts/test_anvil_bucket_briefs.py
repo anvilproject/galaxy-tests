@@ -58,3 +58,18 @@ class SignalsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class InvestigateCapTest(unittest.TestCase):
+    def test_tools_past_the_cap_are_named_not_investigated(self):
+        import anvil_generate_brief_summary as brief_summary
+        runs = ["anvil-test-ci-261201-010000", "anvil-test-ci-261202-010000"]
+        failed = {"status": "fail", "tests_attempted": 1, "tests_failed": 1, "versions": ["1"]}
+        count = brief_summary.INVESTIGATE_CAP + 2
+        matrix = {"runs": runs,
+                  "cells": {f"repos/x/tool{i:02d}": {r: failed for r in runs} for i in range(count)}}
+        with tempfile.TemporaryDirectory() as tmp:
+            tiers = brief_summary.tool_tiers(matrix, runs[-1], details_dir=tmp, tool_tests_dir=tmp,
+                                             inventory_path=f"{tmp}/none.txt")
+        self.assertEqual(len(tiers["investigate"]), brief_summary.INVESTIGATE_CAP)
+        self.assertEqual([t["tool"] for t in tiers["investigate_not_detailed"]], ["tool12", "tool13"])

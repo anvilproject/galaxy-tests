@@ -8,7 +8,8 @@ generation again so the brief goes live with it.
 anvil_generate_brief_summary.py reads the repo layout the nightly used to
 write. layout() recreates the parts it needs from the generation and the
 run records, plus the raw results.json of the recent runs it takes job
-evidence from. Each run's signals.json stands in for its logs.
+evidence from. Each run's signals.json stands in for its logs. The layout
+uses the generator's reports/anvil/ paths whatever the instance.
 """
 
 import json
@@ -98,13 +99,14 @@ def layout(target: str, runs_dir: Path, generation: Path, out: Path, fetch_resul
         fetch_results(run_id, path)
 
 
-def generate(target: str, workdir: Path) -> dict | None:
+def generate(target: str, workdir: Path, server_context: str) -> dict | None:
     """Run the brief generator in workdir; the run's brief, or None if the
     call failed (the run stays eligible for the next rebuild)."""
     out = workdir / "brief-summary.json"
     result = subprocess.run(
         [sys.executable, str(SCRIPTS_DIR / "anvil_generate_brief_summary.py"),
-         "--run-id", target, "--out", str(out), "--known-issues", str(KNOWN_ISSUES)],
+         "--run-id", target, "--out", str(out), "--known-issues", str(KNOWN_ISSUES),
+         "--server-context", server_context],
         cwd=workdir, text=True, capture_output=True,
     )
     sys.stdout.write(result.stdout)
@@ -115,7 +117,8 @@ def generate(target: str, workdir: Path) -> dict | None:
         return json.load(f).get("summaries", {}).get(target)
 
 
-def write_briefs(runs_dir: Path, generation: Path, work: Path, fetch_results, store) -> list[str]:
+def write_briefs(runs_dir: Path, generation: Path, work: Path, server_context: str,
+                 fetch_results, store) -> list[str]:
     """Brief every eligible run; store(run_id, brief_path) persists one.
     Returns the runs briefed."""
     if not os.environ.get("GEMINI_API_KEY"):
@@ -128,7 +131,7 @@ def write_briefs(runs_dir: Path, generation: Path, work: Path, fetch_results, st
         workdir = work / "briefs" / target
         shutil.rmtree(workdir, ignore_errors=True)
         layout(target, runs_dir, generation, workdir, fetch_results)
-        result = generate(target, workdir)
+        result = generate(target, workdir, server_context)
         if result is None:
             continue
         path = runs_dir / target / "brief.json"
