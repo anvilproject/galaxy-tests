@@ -1,6 +1,7 @@
 """The dashboards' instance list matches the instance configs."""
 
 import json
+import re
 import unittest
 from pathlib import Path
 
@@ -31,8 +32,13 @@ class InstancesTest(unittest.TestCase):
         workflows = REPO / ".github/workflows"
         bump = yaml.safe_load((workflows / "update-scheduled-tool-versions.yaml").read_text())
         matrix = bump["jobs"]["update-pinned-versions"]["strategy"]["matrix"]["instance"]
+        every_instance = json.loads(re.search(r"'(\[.*?\])'", matrix).group(1))
+        # PyYAML reads the workflow key `on` as the boolean True.
+        choices = bump[True]["workflow_dispatch"]["inputs"]["instance"]["options"]
         configs = [yaml.safe_load(p.read_text()) for p in sorted((REPO / "instances").glob("*.yml"))]
-        self.assertEqual(sorted(matrix), sorted(c["name"] for c in configs))
+        names = sorted(c["name"] for c in configs)
+        self.assertEqual(sorted(every_instance), names)
+        self.assertEqual(sorted(choices), sorted(names + ["all"]))
         for config in configs:
             self.assertTrue((REPO / config["tool_list"]).is_file(), config["name"])
             self.assertIn(config["version_source"], ("bucket", "live"), config["name"])

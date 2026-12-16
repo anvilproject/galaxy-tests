@@ -25,6 +25,11 @@ on:
       max-inventory-age-days:
         description: 'Refuse to bump against an inventory older than this'
         default: '14'
+      instance:
+        description: 'Bump one instance only; all runs every instance'
+        type: choice
+        options: [all, anvil, cfde]
+        default: all
 
 permissions:
   contents: write
@@ -37,8 +42,10 @@ jobs:
       # Each leg pushes to main; one at a time, or they race.
       max-parallel: 1
       fail-fast: false
+      # Every instance unless a dispatch names one; inputs is empty on
+      # the schedule trigger.
       matrix:
-        instance: [anvil, cfde]
+        instance: ${{ fromJSON((inputs.instance || 'all') == 'all' && '["anvil", "cfde"]' || format('["{0}"]', inputs.instance)) }}
     env:
       INVENTORY: /tmp/inventory
     steps:
