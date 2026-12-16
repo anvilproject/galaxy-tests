@@ -14,9 +14,17 @@ INSTALLED = [
 
 
 class CandidatesTest(unittest.TestCase):
-    def test_versions_of_the_same_repository_and_tool(self):
+    def test_the_pin_and_newer_versions_of_the_same_tool(self):
         pin = "toolshed.g2.bx.psu.edu/repos/iuc/datamash_ops/datamash_ops/1.9+galaxy0"
         self.assertEqual(candidates(pin, INSTALLED), INSTALLED[1:3])
+
+    def test_older_versions_are_left_out(self):
+        pin = "toolshed.g2.bx.psu.edu/repos/iuc/datamash_ops/datamash_ops/1.9+galaxy1"
+        self.assertEqual(candidates(pin, INSTALLED), INSTALLED[2:3])
+
+    def test_unorderable_versions_are_all_kept(self):
+        installed = ["t/repos/o/r/x/17-b804f", "t/repos/o/r/x/18-8cc5c+galaxy0"]
+        self.assertEqual(candidates("t/repos/o/r/x/18-8cc5c+galaxy0", installed), installed)
 
     def test_builtin_is_only_itself(self):
         self.assertEqual(candidates("cat1", INSTALLED), ["cat1"])

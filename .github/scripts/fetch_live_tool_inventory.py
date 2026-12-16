@@ -9,8 +9,8 @@ Writes the two files the bump reads, in the format AnVIL's runs store:
 For a server that cannot answer api/tools/tests_summary: CFDE's holds a
 web worker for ~10 minutes and then 502s. The per-tool test_data API it
 replaces is the one the tests themselves use, and needs no key. Only
-versions of pinned tools are checked, which is all a bump can choose
-between.
+the pin itself and newer versions of it are checked, which is all a
+bump can choose between (on CFDE ~300 calls for 257 pins, not ~1,100).
 
 Usage: fetch_live_tool_inventory.py GALAXY_URL PINNED_LIST OUT_DIR
 """
@@ -21,6 +21,8 @@ import urllib.parse
 from pathlib import Path
 
 import requests
+from anvil_bump_scheduled_tool_versions import version_key
+from packaging.version import InvalidVersion
 
 ATTEMPTS = 3
 
@@ -48,12 +50,23 @@ def read_ids(path: Path) -> list[str]:
 
 
 def candidates(pin: str, installed: list[str]) -> list[str]:
-    """The installed versions of a pinned tool; a built-in has only itself."""
+    """The pin and its newer installed versions; a built-in has only itself.
+
+    Where versions cannot be ordered, every installed version is kept, so
+    the bump can report the ordering as undecidable rather than miss it.
+    """
     if "/" not in pin:
         return [pin] if pin in installed else []
-    prefix = pin.rpartition("/")[0] + "/"
-    return [tool_id for tool_id in installed
-            if tool_id.startswith(prefix) and "/" not in tool_id[len(prefix):]]
+    prefix, _, pinned = pin.rpartition("/")
+    prefix += "/"
+    versions = [tool_id for tool_id in installed
+                if tool_id.startswith(prefix) and "/" not in tool_id[len(prefix):]]
+    try:
+        floor = version_key(pinned)
+        return [tool_id for tool_id in versions
+                if version_key(tool_id[len(prefix):]) >= floor]
+    except InvalidVersion:
+        return versions
 
 
 def main(galaxy_url: str, pinned_path: str, out_dir: str) -> None:

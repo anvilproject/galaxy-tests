@@ -18,9 +18,10 @@ tool_list: tool-lists/cfde/scheduled.txt
 # The weekly bump asks the server itself (fetch_live_tool_inventory.py):
 # it is always up, while runs that could store an inventory are rare.
 version_source: live
-# Tools tested at once, and test cases per tool at once: at most 8
-# concurrent jobs on the shared instance.
-parallel_tools: 4
+# Tools tested at once, and test cases per tool at once: at most 16
+# concurrent jobs on the shared instance. 8 x 2 ran the full list clean
+# (2026-12-07, 12-11); 32 x 4 overloaded it (2026-12-06).
+parallel_tools: 8
 parallel_tests_per_tool: 2
 purge_histories: true
 # Galaxy ref the galaxy-tool-test client is installed from
