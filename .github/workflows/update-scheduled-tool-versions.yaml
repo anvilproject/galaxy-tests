@@ -45,27 +45,16 @@ jobs:
 
       # The reports bucket's latest/ holds the inventory of the newest run
       # that fetched one (the rebuild never moves it backwards), and
-      # source.json names that run. Public, so no credentials. The scripts
-      # below read the repo layout, so the files go there, uncommitted.
-      - name: Fetch the instance's inventory and recent results
+      # source.json names that run. Public, so no credentials. The bump
+      # script reads the repo layout, so the files go there, uncommitted.
+      - name: Fetch the instance's inventory
         run: |
           BASE=https://storage.googleapis.com/galaxy-tool-tests-reports/anvil
-          mkdir -p reports/anvil/tool-tests
+          mkdir -p reports/anvil
           curl -sf "$BASE/latest/source.json" -o /tmp/inventory-source.json
           curl -sf "$BASE/latest/testable-tool-ids.txt" -o reports/anvil/testable-tool-ids.txt
           curl -sf "$BASE/latest/installed-tool-ids.txt" -o reports/anvil/installed-tool-ids.txt \
             || rm -f reports/anvil/installed-tool-ids.txt
-
-          # The routing sort weighs tools by their last 3 runs' test times.
-          GENERATION=$(curl -sf "$BASE/index/current.json" | jq -r .generation)
-          curl -sf --compressed "$BASE/index/gen/$GENERATION/raster-data/manifest.json" \
-            | jq -r '.[-3:][].run_id' | while read -r RUN_ID; do
-              mkdir -p "reports/anvil/tool-tests/$RUN_ID"
-              curl -sf --compressed "$BASE/raw/$RUN_ID/results/results.json" \
-                -o "reports/anvil/tool-tests/$RUN_ID/results.json" \
-                || rm -rf "reports/anvil/tool-tests/$RUN_ID"
-            done
-          ls reports/anvil/tool-tests
 
       # Bumping against a stale inventory is the one way this job can do
       # real damage - it would pin versions the instance no longer has. The
@@ -117,7 +106,8 @@ jobs:
       # A version bump can change a tool's resource requirements, and so
       # which runner TPV sends it to - which is what this ordering encodes.
       # The script takes the shared TPV database as an argument rather than
-      # vendoring it, so fetch a copy.
+      # vendoring it, so fetch a copy. It reads the last runs' test times from
+      # the reports bucket itself.
       - name: Re-sort the pinned list by routing
         if: ${{ !(inputs.dry-run || false) }}
         run: |

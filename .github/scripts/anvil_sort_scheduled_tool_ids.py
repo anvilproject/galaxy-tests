@@ -44,15 +44,18 @@ Usage: anvil_sort_scheduled_tool_ids.py <path to tpv-shared-database>/tools.yml
 """
 
 import collections
-import glob
+import gzip
 import json
 import re
 import sys
+import urllib.request
 
 import yaml
 
 SCHEDULED_LIST_PATH = ".github/scheduled-tool-ids.txt"
-RESULTS_GLOB = "reports/anvil/tool-tests/*/results.json"
+# The reports bucket is public, so no credentials are needed. Its raster
+# manifest lists the runs that produced results, oldest first.
+REPORTS_URL = "https://storage.googleapis.com/galaxy-tool-tests-reports/anvil"
 # Enough runs to smooth over a tool that failed fast once; few enough to
 # still reflect the current pinned revisions.
 RUNS_TO_CONSIDER = 3
@@ -166,6 +169,35 @@ def tool_wall_seconds(case_seconds: list, lanes: int = INNER_PARALLELISM) -> flo
     return max(packed)
 
 
+def fetch_json(url: str):
+    request = urllib.request.Request(url, headers={"Accept-Encoding": "gzip"})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        body = response.read()
+        if response.headers.get("Content-Encoding") == "gzip":
+            body = gzip.decompress(body)
+    return json.loads(body)
+
+
+def recent_results() -> list:
+    """The `tests` lists of the newest runs' results.json, read from the
+    reports bucket. Empty when the bucket cannot be reached, which degrades
+    the sort to routing rather than failing it."""
+    try:
+        generation = fetch_json(f"{REPORTS_URL}/index/current.json")["generation"]
+        manifest = fetch_json(f"{REPORTS_URL}/index/gen/{generation}/raster-data/manifest.json")
+    except (OSError, ValueError, KeyError) as error:
+        print(f"WARNING: cannot read the run index from the reports bucket: {error}")
+        return []
+    runs = []
+    for run in manifest[-RUNS_TO_CONSIDER:]:
+        url = f"{REPORTS_URL}/raw/{run['run_id']}/results/results.json"
+        try:
+            runs.append(fetch_json(url).get("tests", []))
+        except (OSError, ValueError) as error:
+            print(f"WARNING: skipping {run['run_id']}: {error}")
+    return runs
+
+
 def measured_durations() -> dict:
     """Per-tool wall time from the most recent runs, longest seen per tool.
 
@@ -174,12 +206,7 @@ def measured_durations() -> dict:
     time on the next.
     """
     durations: dict = {}
-    for path in sorted(glob.glob(RESULTS_GLOB))[-RUNS_TO_CONSIDER:]:
-        try:
-            with open(path) as f:
-                tests = json.load(f).get("tests", [])
-        except (OSError, ValueError):
-            continue
+    for tests in recent_results():
         per_tool: dict = collections.defaultdict(list)
         for test in tests:
             data = test.get("data", {})
