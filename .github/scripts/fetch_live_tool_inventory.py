@@ -15,27 +15,28 @@ between.
 Usage: fetch_live_tool_inventory.py GALAXY_URL PINNED_LIST OUT_DIR
 """
 
-import http.client
-import json
 import sys
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 from pathlib import Path
+
+import requests
 
 ATTEMPTS = 3
 
 
 def get_json(url: str):
+    """GET with retries. requests, not urllib: CFDE's chain ends at a root
+    the runner's OpenSSL store does not hold, but certifi does."""
     for attempt in range(1, ATTEMPTS + 1):
         try:
-            with urllib.request.urlopen(url, timeout=120) as response:
-                return json.load(response)
-        except urllib.error.HTTPError as error:
-            if (error.code < 500 and error.code != 429) or attempt == ATTEMPTS:
-                raise
-        except (OSError, http.client.HTTPException):
+            response = requests.get(url, timeout=120)
+            if response.status_code < 500 and response.status_code != 429:
+                response.raise_for_status()
+                return response.json()
+            if attempt == ATTEMPTS:
+                response.raise_for_status()
+        except (requests.ConnectionError, requests.Timeout):
             if attempt == ATTEMPTS:
                 raise
         time.sleep(10 * attempt)
