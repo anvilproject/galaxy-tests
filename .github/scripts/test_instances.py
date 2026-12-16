@@ -27,6 +27,22 @@ class InstancesTest(unittest.TestCase):
         for path in (REPO / "instances").glob("*.yml"):
             self.assertTrue(yaml.safe_load(path.read_text()).get("brief_context"), path.name)
 
+    def test_version_bump_covers_every_instance(self):
+        workflows = REPO / ".github/workflows"
+        bump = yaml.safe_load((workflows / "update-scheduled-tool-versions.yaml").read_text())
+        matrix = bump["jobs"]["update-pinned-versions"]["strategy"]["matrix"]["instance"]
+        configs = [yaml.safe_load(p.read_text()) for p in sorted((REPO / "instances").glob("*.yml"))]
+        self.assertEqual(sorted(matrix), sorted(c["name"] for c in configs))
+        for config in configs:
+            self.assertTrue((REPO / config["tool_list"]).is_file(), config["name"])
+            self.assertIn(config["version_source"], ("bucket", "live"), config["name"])
+            if config["version_source"] == "live":
+                self.assertTrue(config.get("galaxy_url"), config["name"])
+        nightly = (workflows / "anvil-nightly.yaml").read_text()
+        anvil = next(c for c in configs if c["name"] == "anvil")
+        self.assertIn(f"'{anvil['tool_list']}'", nightly,
+                      "the nightly tests the list the bump keeps current")
+
 
 if __name__ == "__main__":
     unittest.main()

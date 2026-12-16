@@ -1,5 +1,5 @@
-# Keeps .github/scheduled-tool-ids.txt pinned to the newest tool versions the
-# deployed instance actually offers.
+# Keeps each instance's pinned tool list (tool_list in instances/<name>.yml)
+# on the newest tool versions that instance actually offers.
 #
 # Upstream (usegalaxy-tools' cloud toolset -> CVMFS -> cvmfs-cloud-clone's
 # daily bundle) only ever adds tool revisions, so a stale pin never fails
@@ -31,7 +31,16 @@ permissions:
 
 jobs:
   update-pinned-versions:
+    name: Bump ${{ matrix.instance }}
     runs-on: ubuntu-latest
+    strategy:
+      # Each leg pushes to main; one at a time, or they race.
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        instance: [anvil, cfde]
+    env:
+      INVENTORY: /tmp/inventory
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,18 +52,29 @@ jobs:
 
       - run: pip install packaging pyyaml
 
+      - name: Read instances/${{ matrix.instance }}.yml
+        id: config
+        run: |
+          CONFIG=instances/${{ matrix.instance }}.yml
+          {
+            echo "tool-list=$(yq '.tool_list' "$CONFIG")"
+            echo "version-source=$(yq '.version_source' "$CONFIG")"
+            echo "sort-by-tpv=$(yq '.sort_by_tpv // false' "$CONFIG")"
+            echo "galaxy-url=$(yq '.galaxy_url // ""' "$CONFIG")"
+          } | tee -a "$GITHUB_OUTPUT"
+
       # The reports bucket's latest/ holds the inventory of the newest run
       # that fetched one (the rebuild never moves it backwards), and
-      # source.json names that run. Public, so no credentials. The bump
-      # script reads the repo layout, so the files go there, uncommitted.
-      - name: Fetch the instance's inventory
+      # source.json names that run. Public, so no credentials.
+      - name: Fetch the inventory from the reports bucket
+        if: ${{ steps.config.outputs.version-source == 'bucket' }}
         run: |
-          BASE=https://storage.googleapis.com/galaxy-tool-tests-reports/anvil
-          mkdir -p reports/anvil
-          curl -sf "$BASE/latest/source.json" -o /tmp/inventory-source.json
-          curl -sf "$BASE/latest/testable-tool-ids.txt" -o reports/anvil/testable-tool-ids.txt
-          curl -sf "$BASE/latest/installed-tool-ids.txt" -o reports/anvil/installed-tool-ids.txt \
-            || rm -f reports/anvil/installed-tool-ids.txt
+          BASE=https://storage.googleapis.com/galaxy-tool-tests-reports/${{ matrix.instance }}
+          mkdir -p "$INVENTORY"
+          curl -sf "$BASE/latest/source.json" -o "$INVENTORY/source.json"
+          curl -sf "$BASE/latest/testable-tool-ids.txt" -o "$INVENTORY/testable-tool-ids.txt"
+          curl -sf "$BASE/latest/installed-tool-ids.txt" -o "$INVENTORY/installed-tool-ids.txt" \
+            || rm -f "$INVENTORY/installed-tool-ids.txt"
 
       # Bumping against a stale inventory is the one way this job can do
       # real damage - it would pin versions the instance no longer has. The
@@ -62,16 +82,17 @@ jobs:
       # deploys is exactly when that could happen. Its age is the age of the
       # run that fetched it, from the run id's -YYMMDD-HHMMSS.
       - name: Check the inventory is fresh
+        if: ${{ steps.config.outputs.version-source == 'bucket' }}
         run: |
-          INVENTORY=reports/anvil/testable-tool-ids.txt
+          TESTABLE="$INVENTORY/testable-tool-ids.txt"
           # inputs.* is empty on the schedule trigger - fall back to the
           # input's own declared default.
           MAX_AGE_DAYS="${{ inputs.max-inventory-age-days || '14' }}"
-          if [ ! -s "$INVENTORY" ]; then
-            echo "::error::$INVENTORY is missing or empty - nothing to bump against"
+          if [ ! -s "$TESTABLE" ]; then
+            echo "::error::The bucket's testable-tool-ids.txt is missing or empty - nothing to bump against"
             exit 1
           fi
-          RUN_ID=$(jq -r .run_id /tmp/inventory-source.json)
+          RUN_ID=$(jq -r .run_id "$INVENTORY/source.json")
           STAMP=$(echo "$RUN_ID" | grep -oE '[0-9]{6}-[0-9]{6}$' || true)
           if [ -z "$STAMP" ]; then
             echo "::error::Cannot date the inventory's run ($RUN_ID) - treating as stale"
@@ -79,21 +100,29 @@ jobs:
           fi
           RECORDED=$(date -u -d "20${STAMP:0:2}-${STAMP:2:2}-${STAMP:4:2} ${STAMP:7:2}:${STAMP:9:2}:${STAMP:11:2}" +%s)
           AGE_DAYS=$(( ( $(date +%s) - RECORDED ) / 86400 ))
-          echo "Inventory from $RUN_ID, $AGE_DAYS day(s) old ($(wc -l < "$INVENTORY") tool IDs)"
+          echo "Inventory from $RUN_ID, $AGE_DAYS day(s) old ($(wc -l < "$TESTABLE") tool IDs)"
           if [ "$AGE_DAYS" -gt "$MAX_AGE_DAYS" ]; then
             echo "::error::Inventory is $AGE_DAYS days old (limit $MAX_AGE_DAYS) - refusing to bump"
             exit 1
           fi
 
-      - name: Bump pinned tool versions
+      - name: Fetch the inventory from the server
+        if: ${{ steps.config.outputs.version-source == 'live' }}
         run: |
-          ARGS=(.github/scheduled-tool-ids.txt reports/anvil/testable-tool-ids.txt)
+          python3 .github/scripts/fetch_live_tool_inventory.py \
+            "${{ steps.config.outputs.galaxy-url }}" "${{ steps.config.outputs.tool-list }}" "$INVENTORY"
+
+      - name: Bump pinned tool versions
+        env:
+          TOOL_LIST: ${{ steps.config.outputs.tool-list }}
+        run: |
+          ARGS=("$TOOL_LIST" "$INVENTORY/testable-tool-ids.txt")
           # Optional third argument: with it, a pin the instance cannot test
           # is reported as NO-TESTS or NOT-INSTALLED rather than one vaguer
           # category. Absent (a run that could not fetch it), the check still
           # happens, just without the distinction.
-          if [ -s reports/anvil/installed-tool-ids.txt ]; then
-            ARGS+=(reports/anvil/installed-tool-ids.txt)
+          if [ -s "$INVENTORY/installed-tool-ids.txt" ]; then
+            ARGS+=("$INVENTORY/installed-tool-ids.txt")
           else
             echo "No installed-tool-ids.txt - untestable pins will not be broken down by cause"
           fi
@@ -101,7 +130,7 @@ jobs:
             ARGS+=(--write)
           fi
           python3 .github/scripts/anvil_bump_scheduled_tool_versions.py \
-            "${ARGS[@]}" | tee /tmp/bump-summary.txt
+            "${ARGS[@]}" | tee "$RUNNER_TEMP/bump-summary.txt"
 
       # A version bump can change a tool's resource requirements, and so
       # which runner TPV sends it to - which is what this ordering encodes.
@@ -109,29 +138,32 @@ jobs:
       # vendoring it, so fetch a copy. It reads the last runs' test times from
       # the reports bucket itself.
       - name: Re-sort the pinned list by routing
-        if: ${{ !(inputs.dry-run || false) }}
+        if: ${{ !(inputs.dry-run || false) && steps.config.outputs.sort-by-tpv == 'true' }}
         run: |
           git clone --depth 1 https://github.com/galaxyproject/tpv-shared-database.git /tmp/tpv
           python3 .github/scripts/anvil_sort_scheduled_tool_ids.py /tmp/tpv/tools.yml
 
       - name: Commit the bumped list
         if: ${{ !(inputs.dry-run || false) }}
+        env:
+          TOOL_LIST: ${{ steps.config.outputs.tool-list }}
+          INSTANCE: ${{ matrix.instance }}
         run: |
-          if git diff --quiet -- .github/scheduled-tool-ids.txt; then
+          if git diff --quiet -- "$TOOL_LIST"; then
             echo "No version bumps to commit"
             exit 0
           fi
           git config user.email "action@github.com"
           git config user.name "GitHub Action"
-          git add .github/scheduled-tool-ids.txt
-          BUMPS=$(grep -c '^  BUMP ' /tmp/bump-summary.txt || true)
+          git add "$TOOL_LIST"
+          BUMPS=$(grep -c '^  BUMP ' "$RUNNER_TEMP/bump-summary.txt" || true)
           git commit -F - <<EOF
-          Pin ${BUMPS:-0} tool(s) to the versions now on the instance
+          Pin ${BUMPS:-0} $INSTANCE tool(s) to the versions now on the instance
 
-          $(grep '^  BUMP \|^  SKIP \|^  UNTESTABLE ' /tmp/bump-summary.txt || true)
+          $(grep '^  BUMP \|^  SKIP \|^  UNTESTABLE ' "$RUNNER_TEMP/bump-summary.txt" || true)
           EOF
-          # main moves under this job (the nightly run commits reports), so
-          # rebase and retry rather than dropping the bump.
+          # main can move under this job (a push by hand), so rebase and
+          # retry rather than dropping the bump.
           for attempt in 1 2 3; do
             if git push origin main; then
               exit 0
@@ -148,13 +180,14 @@ jobs:
         if: always()
         run: |
           {
+            echo "### ${{ matrix.instance }}"
             echo '```'
-            cat /tmp/bump-summary.txt 2>/dev/null || echo 'No summary produced'
+            cat "$RUNNER_TEMP/bump-summary.txt" 2>/dev/null || echo 'No summary produced'
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           # An untestable pin never fails a run - it just quietly produces
           # nothing - so raise it where someone will actually see it. A run
           # with no bumps commits nothing, and then this is the only trace.
-          while read -r line; do
-            [ -n "$line" ] && echo "::warning::Pinned tool cannot produce a result: ${line#  UNTESTABLE  }"
-          done < <(grep '^  UNTESTABLE ' /tmp/bump-summary.txt 2>/dev/null || true)
+          while IFS= read -r line; do
+            [ -n "$line" ] && echo "::warning::${{ matrix.instance }} pin cannot produce a result: ${line#  UNTESTABLE  }"
+          done < <(grep '^  UNTESTABLE ' "$RUNNER_TEMP/bump-summary.txt" 2>/dev/null || true)

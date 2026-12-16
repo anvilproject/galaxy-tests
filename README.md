@@ -31,8 +31,10 @@ Each instance's settings are in `instances/<name>.yml`. The tools it tests
 are a pinned list of tool ids and versions: `.github/scheduled-tool-ids.txt`
 for AnVIL, `tool-lists/cfde/` for CFDE. Testing the same list every night
 keeps runs comparable. A weekly job
-(`update-scheduled-tool-versions.yaml`) moves the AnVIL pins to the newest
-versions the instance has; which tools are on a list is decided by hand.
+(`update-scheduled-tool-versions.yaml`) moves each instance's pins to the
+newest versions that instance has: AnVIL's from the newest run's inventory
+in the bucket, CFDE's by asking the server. Which tools are on a list is
+decided by hand.
 
 ## How a run flows
 

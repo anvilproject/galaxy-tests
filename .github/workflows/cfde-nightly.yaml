@@ -84,8 +84,8 @@ jobs:
           test-client-ref: ${{ steps.config.outputs.test-client-ref }}
 
       # The report generators expect a repo layout; build one holding just
-      # this run, under reports/cfde/, and turn it into bucket records.
-      - name: Build this run's records
+      # this run, under reports/cfde/.
+      - name: Build this run's report tree
         if: ${{ inputs.publish }}
         env:
           RUN_ID: ${{ steps.config.outputs.run-id }}
@@ -96,8 +96,6 @@ jobs:
           cp results/results.json results/results.html "$RUN_DIR/"
           (cd "$TREE" && REPORTS_DIR=reports/cfde python "$GITHUB_WORKSPACE/.github/scripts/anvil_generate_raster_data.py")
           rm "$RUN_DIR/results.html"
-          python .github/scripts/anvil_run_records.py "$RUNNER_TEMP/run-records" \
-            --root "$TREE" --instance cfde --run-id "$RUN_ID"
 
       - name: Authenticate to Google Cloud
         if: ${{ inputs.publish }}
@@ -112,7 +110,11 @@ jobs:
 
       - name: Upload this run to the reports bucket
         if: ${{ inputs.publish }}
-        run: python .github/scripts/anvil_reports_bucket.py upload "$RUNNER_TEMP/run-records" --instance cfde
+        uses: ./.github/actions/upload-run
+        with:
+          instance: cfde
+          run-id: ${{ steps.config.outputs.run-id }}
+          report-tree: ${{ runner.temp }}/tree
 
       - name: Upload results as a workflow artifact
         if: always()

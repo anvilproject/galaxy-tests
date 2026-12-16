@@ -15,3 +15,12 @@ brief_context: >-
 # (install_tool_test_client.sh). Keep it on the release line of the server
 # image tag in galaxy-k8s-boot's values/values.yml (26.2-auto).
 test_client_ref: release_26.2
+# The pinned list the nightly tests and the weekly bump keeps current.
+tool_list: .github/scheduled-tool-ids.txt
+# Where the bump learns the installed versions: the newest run's
+# inventory in the bucket (latest/), since the server exists only during
+# a run.
+version_source: bucket
+# Reorder the list Batch-routed tools first after a bump
+# (anvil_sort_scheduled_tool_ids.py, from AnVIL's TPV rules).
+sort_by_tpv: true

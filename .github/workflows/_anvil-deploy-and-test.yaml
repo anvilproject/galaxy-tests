@@ -1789,10 +1789,10 @@ jobs:
       # failed deploys from the version bump's staleness check.
       #
       # The deployment outcome, failures included, is written here.
-      - name: Upload this run to the reports bucket
+      - name: Record the deployment outcome
+        id: deployment
         if: ${{ always() && inputs.publish-reports && steps.instance.outputs.name != '' }}
         env:
-          RUN_ID: ${{ steps.instance.outputs.name }}
           DEPLOY_SECONDS: ${{ steps.deploy-timing.outputs.seconds }}
           VM_LAUNCHED: ${{ steps.vm-ip.outcome == 'success' }}
           GALAXY_RESPONDED: ${{ steps.api.outcome == 'success' }}
@@ -1801,9 +1801,8 @@ jobs:
             echo "No report tree - nothing to upload"
             exit 0
           fi
-          INVENTORY=()
           if [ -s "${{ github.workspace }}/logs/testable-tool-ids.txt" ] && [ -s /tmp/installed-tool-ids.txt ]; then
-            INVENTORY=(--inventory-run "$RUN_ID")
+            echo "with-inventory=true" >> "$GITHUB_OUTPUT"
           fi
           python3 - "$RUNNER_TEMP/deployment.json" <<'PY'
           import json, os, sys
@@ -1816,10 +1815,17 @@ jobs:
               "github_run_id": os.environ["GITHUB_RUN_ID"],
           }, open(sys.argv[1], "w"))
           PY
-          RECORDS="$RUNNER_TEMP/run-records"
-          python3 .github/scripts/anvil_run_records.py "$RECORDS" --root /tmp/report-tree \
-            --run-id "$RUN_ID" "${INVENTORY[@]}" --deployment "$RUNNER_TEMP/deployment.json"
-          python3 .github/scripts/anvil_reports_bucket.py upload "$RECORDS" --instance anvil
+          echo "upload=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload this run to the reports bucket
+        if: ${{ always() && steps.deployment.outputs.upload == 'true' }}
+        uses: ./.github/actions/upload-run
+        with:
+          instance: anvil
+          run-id: ${{ steps.instance.outputs.name }}
+          report-tree: /tmp/report-tree
+          with-inventory: ${{ steps.deployment.outputs.with-inventory || 'false' }}
+          deployment: ${{ runner.temp }}/deployment.json
 
       - name: Upload results as a workflow artifact
         if: always()

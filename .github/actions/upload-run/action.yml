@@ -1,0 +1,45 @@
+# Turns one run's report tree into its bucket records and uploads them,
+# complete.json last (a run without it is invisible to the rebuild).
+# The caller has authenticated to Google Cloud and set up gcloud.
+name: Upload a run
+description: Upload one run's records to the reports bucket
+
+inputs:
+  instance:
+    description: Bucket prefix and instances/<name>.yml of the server tested
+    required: true
+  run-id:
+    description: The run's id, ending -YYMMDD-HHMMSS
+    required: true
+  report-tree:
+    description: Directory holding this run's reports/<instance>/ and docs/*-data/
+    required: true
+  with-inventory:
+    description: Attach this run's tool inventories, moving latest/ to it on the next rebuild
+    default: 'false'
+  deployment:
+    description: Path of a deployment.json to store with the run, if any
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Build and upload the run's records
+      shell: bash
+      env:
+        INSTANCE: ${{ inputs.instance }}
+        RUN_ID: ${{ inputs.run-id }}
+        TREE: ${{ inputs.report-tree }}
+        WITH_INVENTORY: ${{ inputs.with-inventory }}
+        DEPLOYMENT: ${{ inputs.deployment }}
+      run: |
+        ARGS=(--root "$TREE" --instance "$INSTANCE" --run-id "$RUN_ID")
+        if [ "$WITH_INVENTORY" = "true" ]; then
+          ARGS+=(--inventory-run "$RUN_ID")
+        fi
+        if [ -n "$DEPLOYMENT" ]; then
+          ARGS+=(--deployment "$DEPLOYMENT")
+        fi
+        RECORDS="$RUNNER_TEMP/run-records"
+        python3 "$GITHUB_WORKSPACE/.github/scripts/anvil_run_records.py" "$RECORDS" "${ARGS[@]}"
+        python3 "$GITHUB_WORKSPACE/.github/scripts/anvil_reports_bucket.py" upload "$RECORDS" --instance "$INSTANCE"
