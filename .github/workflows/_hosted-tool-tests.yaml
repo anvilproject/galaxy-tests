@@ -1,0 +1,164 @@
+# Tool tests against a Galaxy someone else hosts: nothing is deployed. The
+# job tests the instance's pinned list as its bot account, uploads the run
+# to the reports bucket under <instance>/, and rebuilds that instance's
+# indexes. Everything about the instance comes from instances/<name>.yml;
+# its API key is the repository secret that file names in api_key_secret,
+# so callers pass `secrets: inherit`.
+#
+# Callers: cfde-nightly.yaml, and hosted-tool-tests.yaml for one-off runs
+# against any configured instance.
+name: Hosted Galaxy tool tests
+
+on:
+  workflow_call:
+    inputs:
+      instance:
+        description: 'Name of an instances/<name>.yml with a galaxy_url'
+        type: string
+        required: true
+      tool-list-file:
+        description: 'Repo-relative tool list; empty uses the instance config'
+        type: string
+        default: ''
+      parallel-tools:
+        description: 'Tools tested at once; empty uses the instance config'
+        type: string
+        default: ''
+      parallel-tests-per-tool:
+        description: 'Test cases of one tool at once; empty uses the instance config'
+        type: string
+        default: ''
+      publish:
+        description: 'Upload the run to the reports bucket and rebuild the instance indexes'
+        type: boolean
+        default: true
+
+jobs:
+  test:
+    name: Test tools on ${{ inputs.instance }}
+    runs-on: ubuntu-latest
+    # Hosted runners stop at 360; a job cut off there loses its report.
+    timeout-minutes: 355
+    concurrency:
+      group: ${{ inputs.instance }}-tool-tests
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      run-id: ${{ steps.config.outputs.run-id }}
+    steps:
+      - name: Checkout galaxy-tests
+        uses: actions/checkout@v4
+
+      - name: Read instances/${{ inputs.instance }}.yml
+        id: config
+        env:
+          INSTANCE: ${{ inputs.instance }}
+          TOOL_LIST: ${{ inputs.tool-list-file }}
+          PARALLEL_TOOLS: ${{ inputs.parallel-tools }}
+          PARALLEL_TESTS_PER_TOOL: ${{ inputs.parallel-tests-per-tool }}
+        run: |
+          # The bucket's run ids allow only these characters.
+          if ! [[ "$INSTANCE" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
+            echo "::error::Instance names are lower-case letters, digits and hyphens: $INSTANCE"
+            exit 1
+          fi
+          CONFIG="instances/$INSTANCE.yml"
+          if [ ! -f "$CONFIG" ]; then
+            echo "::error::No $CONFIG"
+            exit 1
+          fi
+          for key in galaxy_url api_key_secret tool_list test_client_ref; do
+            if [ "$(yq ".$key // \"\"" "$CONFIG")" = "" ]; then
+              echo "::error::$CONFIG has no $key; is $INSTANCE a hosted instance?"
+              exit 1
+            fi
+          done
+          {
+            echo "run-id=$INSTANCE-tool-tests-$(date -u +%y%m%d-%H%M%S)"
+            URL="$(yq '.galaxy_url' "$CONFIG")"
+            echo "galaxy-url=${URL%/}/"
+            echo "api-key-secret=$(yq '.api_key_secret' "$CONFIG")"
+            echo "tool-list=${TOOL_LIST:-$(yq '.tool_list' "$CONFIG")}"
+            echo "parallel-tools=${PARALLEL_TOOLS:-$(yq '.parallel_tools // 4' "$CONFIG")}"
+            echo "parallel-tests-per-tool=${PARALLEL_TESTS_PER_TOOL:-$(yq '.parallel_tests_per_tool // 2' "$CONFIG")}"
+            # Not `// true`: yq's alternative also replaces an explicit false.
+            PURGE="$(yq '.purge_histories' "$CONFIG")"
+            echo "purge-histories=$([ "$PURGE" = null ] && echo true || echo "$PURGE")"
+            echo "test-client-ref=$(yq '.test_client_ref' "$CONFIG")"
+          } | tee -a "$GITHUB_OUTPUT"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run tool tests
+        uses: ./.github/actions/tool-tests
+        with:
+          galaxy-url: ${{ steps.config.outputs.galaxy-url }}
+          api-key: ${{ secrets[steps.config.outputs.api-key-secret] }}
+          tool-list-file: ${{ steps.config.outputs.tool-list }}
+          history-prefix: ${{ steps.config.outputs.run-id }}
+          parallel-tools: ${{ steps.config.outputs.parallel-tools }}
+          parallel-tests-per-tool: ${{ steps.config.outputs.parallel-tests-per-tool }}
+          purge-histories: ${{ steps.config.outputs.purge-histories }}
+          test-client-ref: ${{ steps.config.outputs.test-client-ref }}
+
+      # The report generators expect a repo layout; build one holding just
+      # this run, under reports/<instance>/.
+      - name: Build this run's report tree
+        if: ${{ inputs.publish }}
+        env:
+          INSTANCE: ${{ inputs.instance }}
+          RUN_ID: ${{ steps.config.outputs.run-id }}
+        run: |
+          TREE="$RUNNER_TEMP/tree"
+          RUN_DIR="$TREE/reports/$INSTANCE/tool-tests/$RUN_ID"
+          mkdir -p "$RUN_DIR"
+          cp results/results.json results/results.html "$RUN_DIR/"
+          (cd "$TREE" && REPORTS_DIR="reports/$INSTANCE" python "$GITHUB_WORKSPACE/.github/scripts/anvil_generate_raster_data.py")
+          rm "$RUN_DIR/results.html"
+
+      - name: Authenticate to Google Cloud
+        if: ${{ inputs.publish }}
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: 'projects/526897014808/locations/global/workloadIdentityPools/galaxy-tests-identity-pool/providers/gxy-tests-provider'
+          service_account: 'galaxy-tests-repo-actions-sa@anvil-and-terra-development.iam.gserviceaccount.com'
+
+      - name: Set up gcloud
+        if: ${{ inputs.publish }}
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Upload this run to the reports bucket
+        if: ${{ inputs.publish }}
+        uses: ./.github/actions/upload-run
+        with:
+          instance: ${{ inputs.instance }}
+          run-id: ${{ steps.config.outputs.run-id }}
+          report-tree: ${{ runner.temp }}/tree
+
+      - name: Upload results as a workflow artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.config.outputs.run-id }}
+          path: |
+            results/
+            logs/
+          if-no-files-found: ignore
+
+  publish:
+    needs: test
+    if: ${{ inputs.publish }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/_publish.yaml
+    with:
+      instance: ${{ inputs.instance }}
+      briefs: true
+    secrets:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}

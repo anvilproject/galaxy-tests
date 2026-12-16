@@ -89,8 +89,16 @@ To preview the dashboards locally (needs `python-liquid` and `PyYAML`):
 then open <http://localhost:8000/raster.html>. The bucket accepts requests
 from that address.
 
-To add an instance: write `instances/<name>.yml` (with its `label`,
-`dashboards` and `brief_context`) and a tool list, add it to
-`docs/_data/instances.json` (a test checks the two match), store the
-account's API key as a repository secret, and add a workflow modelled on
-`cfde-nightly.yaml`.
+To test another hosted Galaxy (one someone else runs), write
+`instances/<name>.yml` with `name` (lower-case letters, digits and
+hyphens, matching the file name), `galaxy_url`, `api_key_secret` (the name of a
+repository secret holding a bot account's API key), `tool_list`, and
+`test_client_ref` (that server's Galaxy release branch), plus the tool
+list. Then run `hosted-tool-tests.yaml` with the instance name. Its
+results stay in the workflow artifact unless publishing is turned on.
+Publishing to the dashboards also needs the instance's `label`,
+`dashboards` and `brief_context`, an entry in `docs/_data/instances.json`
+(a test checks the two match), and a 90-day lifecycle rule for
+`<name>/raw/` in the bucket. Add `version_source: live` to have the
+weekly job keep its pins current, and a caller like `cfde-nightly.yaml`
+for regular runs.

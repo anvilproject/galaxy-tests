@@ -1,5 +1,4 @@
-# Read by cfde-nightly.yaml. The bot's API key is the repo secret
-# CFDE_BOT_API_KEY, never stored here.
+# Read by _hosted-tool-tests.yaml (called by cfde-nightly.yaml).
 name: cfde
 # Shown in the dashboards' instance switcher. dashboards lists the tabs
 # this instance has; docs/_data/instances.json must match (a test checks).
@@ -14,6 +13,9 @@ brief_context: >-
   few jobs at a time, alongside real users. Server logs are not
   available, and the Galaxy version is the only component version known.
 galaxy_url: https://galaxy.cfdeworkspace.org/
+# Name of the repository secret holding the bot's API key; the key itself
+# is never stored here.
+api_key_secret: CFDE_BOT_API_KEY
 tool_list: tool-lists/cfde/scheduled.txt
 # The weekly bump asks the server itself (fetch_live_tool_inventory.py):
 # it is always up, while runs that could store an inventory are rare.

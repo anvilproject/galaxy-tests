@@ -1,4 +1,7 @@
-"""The dashboards' instance list matches the instance configs."""
+"""Instance configs agree with the dashboards and workflows that read them.
+
+An instance with `dashboards` is published; one without is test-only.
+"""
 
 import json
 import re
@@ -16,7 +19,8 @@ class InstancesTest(unittest.TestCase):
         configs = {}
         for path in sorted((REPO / "instances").glob("*.yml")):
             config = yaml.safe_load(path.read_text())
-            configs[config["name"]] = {k: config[k] for k in ("name", "label", "dashboards")}
+            if "dashboards" in config:
+                configs[config["name"]] = {k: config[k] for k in ("name", "label", "dashboards")}
         listed = json.loads((REPO / "docs/_data/instances.json").read_text())
         self.assertEqual({i["name"]: i for i in listed}, configs)
         self.assertEqual(listed[0]["name"], "anvil", "the default instance comes first")
@@ -26,7 +30,9 @@ class InstancesTest(unittest.TestCase):
             self.assertEqual(instance["dashboards"][0], "raster")
             self.assertLessEqual(set(instance["dashboards"]), TABS)
         for path in (REPO / "instances").glob("*.yml"):
-            self.assertTrue(yaml.safe_load(path.read_text()).get("brief_context"), path.name)
+            config = yaml.safe_load(path.read_text())
+            if "dashboards" in config:
+                self.assertTrue(config.get("brief_context"), path.name)
 
     def test_version_bump_covers_every_instance(self):
         workflows = REPO / ".github/workflows"
@@ -36,6 +42,7 @@ class InstancesTest(unittest.TestCase):
         # PyYAML reads the workflow key `on` as the boolean True.
         choices = bump[True]["workflow_dispatch"]["inputs"]["instance"]["options"]
         configs = [yaml.safe_load(p.read_text()) for p in sorted((REPO / "instances").glob("*.yml"))]
+        configs = [c for c in configs if "version_source" in c]
         names = sorted(c["name"] for c in configs)
         self.assertEqual(sorted(every_instance), names)
         self.assertEqual(sorted(choices), sorted(names + ["all"]))
@@ -48,6 +55,16 @@ class InstancesTest(unittest.TestCase):
         anvil = next(c for c in configs if c["name"] == "anvil")
         self.assertIn(f"'{anvil['tool_list']}'", nightly,
                       "the nightly tests the list the bump keeps current")
+
+    def test_hosted_instances_name_their_key_secret(self):
+        for path in (REPO / "instances").glob("*.yml"):
+            config = yaml.safe_load(path.read_text())
+            self.assertEqual(config["name"], path.stem)
+            if config.get("galaxy_url"):
+                self.assertRegex(config.get("api_key_secret", ""), r"^[A-Z][A-Z0-9_]*$", path.name)
+                self.assertTrue((REPO / config["tool_list"]).is_file(), path.name)
+                self.assertTrue(config.get("test_client_ref"), path.name)
+                self.assertRegex(config["name"], r"^[a-z0-9][a-z0-9-]*$", path.name)
 
 
 if __name__ == "__main__":

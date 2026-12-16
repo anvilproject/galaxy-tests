@@ -1,8 +1,6 @@
 # Tool tests against the CFDE Workspace Galaxy (galaxy.cfdeworkspace.org,
-# hosted at TACC), as the non-admin bot account svc-tool-tests. Nothing is
-# deployed: the job tests a pinned list, uploads the run to the reports
-# bucket under cfde/, and rebuilds the cfde indexes. Instance settings are
-# in instances/cfde.yml.
+# hosted at TACC), as the non-admin bot account svc-tool-tests. Settings
+# are in instances/cfde.yml; the job is _hosted-tool-tests.yaml.
 #
 # Dispatch only for now. CFDE is shared production: agree a schedule,
 # parallelism and tool count with TACC before adding a cron trigger.
@@ -32,109 +30,13 @@ permissions:
   contents: read
   id-token: write
 
-concurrency:
-  group: cfde-tool-tests
-  cancel-in-progress: false
-
 jobs:
-  test:
-    name: Test tools on CFDE
-    runs-on: ubuntu-latest
-    # Hosted runners stop at 360; a job cut off there loses its report.
-    timeout-minutes: 355
-    outputs:
-      run-id: ${{ steps.config.outputs.run-id }}
-    steps:
-      - name: Checkout galaxy-tests
-        uses: actions/checkout@v4
-
-      - name: Read instances/cfde.yml
-        id: config
-        env:
-          TOOL_LIST: ${{ inputs.tool-list-file }}
-          PARALLEL_TOOLS: ${{ inputs.parallel-tools }}
-          PARALLEL_TESTS_PER_TOOL: ${{ inputs.parallel-tests-per-tool }}
-        run: |
-          CONFIG=instances/cfde.yml
-          {
-            echo "run-id=cfde-tool-tests-$(date -u +%y%m%d-%H%M%S)"
-            echo "galaxy-url=$(yq '.galaxy_url' "$CONFIG")"
-            echo "tool-list=${TOOL_LIST:-$(yq '.tool_list' "$CONFIG")}"
-            echo "parallel-tools=${PARALLEL_TOOLS:-$(yq '.parallel_tools' "$CONFIG")}"
-            echo "parallel-tests-per-tool=${PARALLEL_TESTS_PER_TOOL:-$(yq '.parallel_tests_per_tool' "$CONFIG")}"
-            echo "purge-histories=$(yq '.purge_histories' "$CONFIG")"
-            echo "test-client-ref=$(yq '.test_client_ref' "$CONFIG")"
-          } | tee -a "$GITHUB_OUTPUT"
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
-      - name: Run tool tests
-        uses: ./.github/actions/tool-tests
-        with:
-          galaxy-url: ${{ steps.config.outputs.galaxy-url }}
-          api-key: ${{ secrets.CFDE_BOT_API_KEY }}
-          tool-list-file: ${{ steps.config.outputs.tool-list }}
-          history-prefix: ${{ steps.config.outputs.run-id }}
-          parallel-tools: ${{ steps.config.outputs.parallel-tools }}
-          parallel-tests-per-tool: ${{ steps.config.outputs.parallel-tests-per-tool }}
-          purge-histories: ${{ steps.config.outputs.purge-histories }}
-          test-client-ref: ${{ steps.config.outputs.test-client-ref }}
-
-      # The report generators expect a repo layout; build one holding just
-      # this run, under reports/cfde/.
-      - name: Build this run's report tree
-        if: ${{ inputs.publish }}
-        env:
-          RUN_ID: ${{ steps.config.outputs.run-id }}
-        run: |
-          TREE="$RUNNER_TEMP/tree"
-          RUN_DIR="$TREE/reports/cfde/tool-tests/$RUN_ID"
-          mkdir -p "$RUN_DIR"
-          cp results/results.json results/results.html "$RUN_DIR/"
-          (cd "$TREE" && REPORTS_DIR=reports/cfde python "$GITHUB_WORKSPACE/.github/scripts/anvil_generate_raster_data.py")
-          rm "$RUN_DIR/results.html"
-
-      - name: Authenticate to Google Cloud
-        if: ${{ inputs.publish }}
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: 'projects/526897014808/locations/global/workloadIdentityPools/galaxy-tests-identity-pool/providers/gxy-tests-provider'
-          service_account: 'galaxy-tests-repo-actions-sa@anvil-and-terra-development.iam.gserviceaccount.com'
-
-      - name: Set up gcloud
-        if: ${{ inputs.publish }}
-        uses: google-github-actions/setup-gcloud@v2
-
-      - name: Upload this run to the reports bucket
-        if: ${{ inputs.publish }}
-        uses: ./.github/actions/upload-run
-        with:
-          instance: cfde
-          run-id: ${{ steps.config.outputs.run-id }}
-          report-tree: ${{ runner.temp }}/tree
-
-      - name: Upload results as a workflow artifact
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.config.outputs.run-id }}
-          path: |
-            results/
-            logs/
-          if-no-files-found: ignore
-
-  publish:
-    needs: test
-    if: ${{ inputs.publish }}
-    permissions:
-      contents: read
-      id-token: write
-    uses: ./.github/workflows/_publish.yaml
+  cfde:
+    uses: ./.github/workflows/_hosted-tool-tests.yaml
     with:
       instance: cfde
-      briefs: true
-    secrets:
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      tool-list-file: ${{ inputs.tool-list-file }}
+      parallel-tools: ${{ inputs.parallel-tools }}
+      parallel-tests-per-tool: ${{ inputs.parallel-tests-per-tool }}
+      publish: ${{ inputs.publish }}
+    secrets: inherit

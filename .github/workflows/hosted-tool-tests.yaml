@@ -1,0 +1,47 @@
+# One-off tool tests against any hosted Galaxy that has an
+# instances/<name>.yml (galaxy_url, api_key_secret, tool_list,
+# test_client_ref) and its API key stored as that repository secret.
+# The job is _hosted-tool-tests.yaml. Publishing also needs the instance
+# in docs/_data/instances.json and a raw/ lifecycle rule in the bucket
+# (see README); without them, run with publish off and read the
+# workflow artifact.
+name: Hosted Galaxy tool tests (one-off)
+
+on:
+  workflow_dispatch:
+    inputs:
+      instance:
+        description: 'Instance name, as in instances/<name>.yml'
+        type: string
+        required: true
+      tool-list-file:
+        description: 'Repo-relative tool list; empty uses the instance config'
+        type: string
+        default: ''
+      parallel-tools:
+        description: 'Tools tested at once; empty uses the instance config'
+        type: string
+        default: ''
+      parallel-tests-per-tool:
+        description: 'Test cases of one tool at once; empty uses the instance config'
+        type: string
+        default: ''
+      publish:
+        description: 'Upload the run to the reports bucket and rebuild the instance indexes'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  hosted:
+    uses: ./.github/workflows/_hosted-tool-tests.yaml
+    with:
+      instance: ${{ inputs.instance }}
+      tool-list-file: ${{ inputs.tool-list-file }}
+      parallel-tools: ${{ inputs.parallel-tools }}
+      parallel-tests-per-tool: ${{ inputs.parallel-tests-per-tool }}
+      publish: ${{ inputs.publish }}
+    secrets: inherit
