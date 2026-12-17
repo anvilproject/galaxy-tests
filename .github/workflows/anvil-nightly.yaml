@@ -33,19 +33,19 @@ on:
         type: boolean
         default: true
       test-page-size:
-        description: 'galaxy-tool-test --page-size (0 = disabled, run everything)'
+        description: 'Test one page of this many tools, in tests_summary order (0 = no paging)'
         default: '0'
         required: true
       test-page-number:
-        description: 'galaxy-tool-test --page-number (only used if test-page-size != 0)'
+        description: 'Which page, from 0 (only used if test-page-size != 0)'
         default: '0'
         required: true
       tool-list-file:
-        description: 'Repo-relative path to a tool-ID list to test (one per line) - takes priority over random-tool-count/test-page-size/number. Defaults to the same pinned list scheduled runs use, so an unmodified manual dispatch tracks the scheduled set; clear it to fall back to random-tool-count instead.'
+        description: 'Repo-relative path to a tool-ID list to test (one per line) - takes priority over random-tool-count/test-page-size/number. Defaults to the same pinned list scheduled runs use, so an unmodified manual dispatch tracks the scheduled set; clear it to fall back to random-tool-count instead. A missing or empty file fails the run.'
         default: '.github/scheduled-tool-ids.txt'
         required: false
       random-tool-count:
-        description: 'Test a random sample of this many tools instead (0 = disabled; only used if tool-list-file is blank/not found; takes priority over test-page-size/number)'
+        description: 'Test a random sample of this many tools instead (0 = disabled; only used if tool-list-file is empty; takes priority over test-page-size/number)'
         default: '0'
         required: true
 

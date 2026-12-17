@@ -31,19 +31,19 @@ on:
         type: boolean
         default: true
       test-page-size:
-        description: 'galaxy-tool-test --page-size (0 = disabled, run everything)'
+        description: 'Test one page of this many tools, in tests_summary order (0 = no paging)'
         type: string
         default: '0'
       test-page-number:
-        description: 'galaxy-tool-test --page-number (only used if test-page-size != 0)'
+        description: 'Which page, from 0 (only used if test-page-size != 0)'
         type: string
         default: '0'
       tool-list-file:
-        description: 'Repo-relative path to a tool-ID list to test (one per line) - takes priority over random-tool-count/test-page-size/number. Empty falls back to random-tool-count.'
+        description: 'Repo-relative path to a tool-ID list to test (one per line) - takes priority over random-tool-count/test-page-size/number; a missing or empty file fails the run. Empty falls back to random-tool-count.'
         type: string
         default: '.github/scheduled-tool-ids.txt'
       random-tool-count:
-        description: 'Test a random sample of this many tools instead (0 = disabled; only used if tool-list-file is blank/not found)'
+        description: 'Test a random sample of this many tools instead (0 = disabled; only used if tool-list-file is empty)'
         type: string
         default: '0'
       test-client-ref:
@@ -609,26 +609,6 @@ jobs:
           echo "Deploy took ${DURATION}s"
           echo "seconds=$DURATION" >> "$GITHUB_OUTPUT"
 
-      # The client tracks the server's release branch (instances/anvil.yml)
-      # rather than a fixed commit: the server image tag moves too, and a
-      # frozen client drifts from it. The script logs the resolved commit.
-      - name: Install galaxy-tool-test
-        if: ${{ inputs.run-tests }}
-        env:
-          TEST_CLIENT_REF: ${{ inputs.test-client-ref }}
-        run: |
-          REF="${TEST_CLIENT_REF:-$(yq '.test_client_ref' instances/anvil.yml)}"
-          .github/scripts/install_tool_test_client.sh "$REF"
-
-      # Planemo's published Galaxy dependencies differ from the source-pinned
-      # test client. Keep the renderer isolated and check its CLI before tests.
-      - name: Install and check report renderer
-        if: ${{ inputs.run-tests }}
-        run: |
-          python -m venv "$RUNNER_TEMP/planemo-report"
-          "$RUNNER_TEMP/planemo-report/bin/python" -m pip install 'planemo==0.75.47'
-          "$RUNNER_TEMP/planemo-report/bin/planemo" test_reports --help
-
       # galaxypassword is the bootstrap_admin_api_key baked in by
       # galaxy-k8s-boot - per Galaxy's own config docs, it's meant only to
       # "bootstrap Galaxy, in particular to create a real admin user account
@@ -641,84 +621,6 @@ jobs:
       # galaxy-helm's own (disabled-by-default) post-install job does for a
       # single_user instance (templates/configmap-post-install.yaml): hit the
       # root URL once to make the web handler auto-create the user record,
-      # galaxy-tool-test resolves a test input in three stages: ask the server
-      # for a local path (--force_path_paste), else download it from the
-      # server's API, else look in whatever --test-data directories it was
-      # given. Until now that third stage searched an empty list, so any
-      # fixture the deployment could not serve failed outright - 46 tests
-      # across 15 tools on the 2026-08-24 run, dominated by Galaxy's built-in
-      # tools, whose test-data lives in Galaxy's own tree rather than in the
-      # CVMFS toolset the deployment mounts.
-      #
-      # Two sources are needed because they are complementary, not nested.
-      # galaxy's in-repo test-data/ is a trimmed ~3MB set holding the core
-      # fixtures (1.bed, simple_line.txt, ...); galaxy-test-data is a separate
-      # ~190MB repo holding what was moved out of it (ldInput1.txt,
-      # cufflinks_out1.gtf, ...). Of the 22 files those failures ask for, 10
-      # are only in the first and 5 only in the second - none in both. Each
-      # alone fixes 23 and 1 tests respectively; together, 36.
-      #
-      # Not cached deliberately: a shallow clone costs seconds against a
-      # multi-hour run, and a cache would add a stale-content failure mode for
-      # no useful saving.
-      #
-      # Both clones are non-fatal - losing them costs test coverage, not the
-      # run - but the resolved state is echoed into logs/ so a run's results
-      # can always be traced back to which sources were actually available.
-      - name: Fetch Galaxy test-data for client-side fallback
-        if: ${{ inputs.run-tests }}
-        run: |
-          mkdir -p logs
-          GALAXY_URL="http://${{ steps.vm-ip.outputs.ip }}/galaxy/"
-
-          # Pin to the release the server actually reports, not to the image
-          # tag in values.yml - a mixin can override that tag, and this cannot
-          # then drift from what is deployed.
-          VERSION_MAJOR="$(curl -sf "${GALAXY_URL}api/version" \
-            | python3 -c "import json,sys; print(json.load(sys.stdin).get('version_major',''))" 2>/dev/null || true)"
-
-          clone_retry() {
-            local dest="$1"; shift
-            for attempt in 1 2 3; do
-              rm -rf "$dest"
-              if git clone --quiet "$@" "$dest"; then return 0; fi
-              echo "  clone of $dest failed (attempt $attempt/3)"
-              sleep 5
-            done
-            rm -rf "$dest"
-            return 1
-          }
-
-          if [ -n "$VERSION_MAJOR" ]; then
-            echo "Deployed Galaxy reports version_major=$VERSION_MAJOR"
-            # Partial + sparse: galaxy's history is far too large to clone for
-            # one 3MB directory.
-            if clone_retry /tmp/galaxy-src --depth 1 --filter=blob:none --sparse \
-                 --branch "release_$VERSION_MAJOR" https://github.com/galaxyproject/galaxy \
-               && git -C /tmp/galaxy-src sparse-checkout set test-data; then
-              echo "  got galaxy release_$VERSION_MAJOR test-data ($(ls /tmp/galaxy-src/test-data | wc -l) entries)"
-            else
-              echo "  WARNING: could not fetch galaxy release_$VERSION_MAJOR test-data"
-            fi
-          else
-            echo "WARNING: could not resolve version_major from the API; skipping the galaxy checkout"
-          fi
-
-          # No release branches on this one - it tracks master, so there is no
-          # version correspondence with the deployed release. Fine for the
-          # handful of static fixtures wanted here, but it is a weaker
-          # guarantee than the pinned checkout above.
-          if clone_retry /tmp/galaxy-test-data --depth 1 \
-               https://github.com/galaxyproject/galaxy-test-data; then
-            echo "  got galaxy-test-data ($(ls /tmp/galaxy-test-data | wc -l) entries)"
-          else
-            echo "  WARNING: could not fetch galaxy-test-data"
-          fi
-
-          for d in /tmp/galaxy-src/test-data /tmp/galaxy-test-data; do
-            [ -d "$d" ] && echo "$d"
-          done | tee logs/test-data-sources.txt
-
       # then fetch/create their API key via bioblend (what `abm galaxy user
       # key` itself calls under the hood).
       - name: Create real API key
@@ -769,63 +671,6 @@ jobs:
               print(f\"  {entry['name']} = {entry.get('value')}\")
           "
 
-      # Five selection modes, in priority order:
-      #   1. Scheduled run: always the curated tool IDs pinned in
-      #      .github/scheduled-tool-ids.txt (expanded from the sample in run
-      #      32498376715, the first one confirmed not to silently drop
-      #      tools - see the xargs-desync note below), not a fresh random
-      #      sample each night. The point of a nightly run right now is to
-      #      build confidence in a stable set before widening it, so a
-      #      different random sample each night would defeat that - two
-      #      failures a week apart wouldn't tell you whether the tool
-      #      regressed or you just got unlucky with the sample. Once
-      #      confidence is established, widen coverage by regenerating this
-      #      file with more tool IDs (same tests_summary + shuf approach as
-      #      mode 3 below) and committing it - not by switching to mode 3,
-      #      which would bring back the night-to-night sample churn.
-      #   2. tool-list-file non-empty and readable (manual dispatch only):
-      #      test the tool IDs listed in that repo-relative file. Defaults
-      #      to .github/scheduled-tool-ids.txt itself, so an un-modified
-      #      manual dispatch tests the same set the scheduled run does
-      #      (useful for re-verifying a fix on demand rather than waiting
-      #      for the next 6am UTC trigger) - clear the input to fall
-      #      through to mode 3 instead.
-      #   3. random-tool-count != 0 (manual dispatch only): sample that many
-      #      tool IDs from the server's own tests_summary (the full testable
-      #      set, including Galaxy's internal double-underscore utility
-      #      tools).
-      #   4. test-page-size != 0: existing deterministic pagination through
-      #      the full toolset, in whatever order the server returns it.
-      #   5. none of the above: -t defaults to ALL_TOOLS, one process tests
-      #      everything the "cloud" toolset loaded via CVMFS at startup.
-      #
-      # Modes 1, 2 and 3 all end up with a plain list of tool IDs to test
-      # individually rather than one single galaxy-tool-test invocation:
-      # there's no single-invocation way to hand it a specific list
-      # (-t/--tool-id takes exactly one, per
-      # galaxy/tool_util/verify/script.py), so this fans one process per
-      # tool out across --parallel-tests concurrent workers - a first
-      # attempt ran all 200 sequentially (one process at a time, each
-      # paying its own auth/history overhead and none of them benefiting
-      # from --parallel-tests, since that only parallelizes test cases
-      # *within* one process) and blew well past GitHub Actions' 5h30m job
-      # timeout before finishing.
-      #
-      # continue-on-error: ALL_TOOLS (and, incidentally, a random sample
-      # drawn from the same tests_summary) always includes those internal
-      # utility tools alongside real ones, and those 404 from the
-      # server-side test_data_path lookup force_path_paste relies on. The
-      # client used to turn that 404 into a crash of the whole process
-      # after results were written; galaxyproject/galaxy#23402, in the
-      # pinned build above, returns None instead, so such tests now degrade
-      # to "Errored" individually. Kept because the step has other ways to
-      # exit non-zero and this must not abort report building.
-      # The other half of the same question. nginx shows what arrived; this
-      # shows whether the runner was able to open the connection in the
-      # first place. Connection failures against the VM have been the
-      # largest single loss on several runs, and the client records only its
-      # own exception, so neither side of the socket is visible after the
-      # fact. Sampled rather than streamed - these are counters, not events.
       # ----- realistic-workload benchmark (inputs.benchmark-experiment) -----
       # The tool tests above exercise every tool on its own tiny test data,
       # which makes VM provisioning the dominant cost of a Batch job. This
@@ -982,6 +827,12 @@ jobs:
             echo "::warning::No benchmark metrics were written (see logs/benchmark-*.log in the artifact)"
           fi
 
+      # The other half of the same question. nginx shows what arrived; this
+      # shows whether the runner was able to open the connection in the
+      # first place. Connection failures against the VM have been the
+      # largest single loss on several runs, and the client records only its
+      # own exception, so neither side of the socket is visible after the
+      # fact. Sampled rather than streamed - these are counters, not events.
       - name: Start runner socket-state sampling
         if: ${{ inputs.run-tests }}
         continue-on-error: true
@@ -1112,215 +963,52 @@ jobs:
           sleep 5
           test -s logs/path-probe.log && head -2 logs/path-probe.log
 
+      # Modes, inputs and their priority: anvil_select_tool_ids.py. The
+      # pinned list is the nightly's, kept stable so night-over-night
+      # results compare; widen coverage by regenerating that file, not by
+      # sampling. The tests_summary it fetches is also the run's inventory
+      # and the pre-flight's reference.
+      - name: Select the tools to test
+        id: select
+        if: ${{ inputs.run-tests }}
+        env:
+          GALAXY_URL: http://${{ steps.vm-ip.outputs.ip }}/galaxy/
+          KEY: ${{ steps.api-key.outputs.key }}
+          TOOL_LIST_FILE: ${{ inputs.tool-list-file }}
+          RANDOM_TOOL_COUNT: ${{ inputs.random-tool-count }}
+          TEST_PAGE_SIZE: ${{ inputs.test-page-size }}
+          TEST_PAGE_NUMBER: ${{ inputs.test-page-number }}
+          TEST_CLIENT_REF: ${{ inputs.test-client-ref }}
+        run: |
+          LIST="$RUNNER_TEMP/selected-tool-ids.txt"
+          python3 .github/scripts/anvil_select_tool_ids.py "$LIST" logs
+          if [ -n "$TOOL_LIST_FILE" ] && [ -s logs/testable-tool-ids.txt ]; then
+            python3 .github/scripts/anvil_preflight_tool_ids.py \
+              "$LIST" logs/testable-tool-ids.txt .github/excluded-tool-ids.txt \
+              | tee logs/pinned-list-preflight.txt || true
+          fi
+          echo "list=$LIST" >> "$GITHUB_OUTPUT"
+          echo "test-client-ref=${TEST_CLIENT_REF:-$(yq '.test_client_ref' instances/anvil.yml)}" >> "$GITHUB_OUTPUT"
+
+      # As admin, so the client can ask for test inputs by server path
+      # (--force_path_paste). No per-tool ceiling: the VM is this run's
+      # alone, so a slow tool delays nothing else, and the job's own timeout
+      # bounds the whole. continue-on-error so a failed run still gets its
+      # report, logs and upload.
       - name: Run tool tests
         if: ${{ inputs.run-tests }}
         continue-on-error: true
-        env:
-          # Per-test wall-clock ceiling. 900 to match tools-iuc CI's
-          # `test_timeout: 900`; at the previous 600 legitimately slow tools
-          # were failed for being slow rather than wrong - repeatmodeler
-          # test 0 needs ~930s, and image_learner/tabular_learner also
-          # tripped it. Raising this matters more now that the pinned list
-          # is on latest tool revisions, which carry ~1.2x more tests.
-          GALAXY_TEST_DEFAULT_WAIT: '900'
-        run: |
-          mkdir -p results logs
-          GALAXY_URL="http://${{ steps.vm-ip.outputs.ip }}/galaxy/"
-
-          # Consulted only after the server has already failed to supply a
-          # fixture, so adding these cannot change the outcome of any test
-          # that currently passes - it is strictly a fallback. Built from
-          # whatever the fetch step managed to get, so a failed clone drops
-          # coverage rather than breaking the invocation.
-          TEST_DATA_ARGS=()
-          for d in /tmp/galaxy-src/test-data /tmp/galaxy-test-data; do
-            [ -d "$d" ] && TEST_DATA_ARGS+=(--test-data "$d")
-          done
-          echo "Using ${#TEST_DATA_ARGS[@]} test-data fallback path(s): ${TEST_DATA_ARGS[*]:-none}"
-          KEY="${{ steps.api-key.outputs.key }}"
-          INSTANCE_NAME="${{ steps.instance.outputs.name }}"
-          # inputs.* is empty on a schedule trigger - fall back to each
-          # input's own declared default so a scheduled run behaves like
-          # an un-overridden manual one (see "Set instance name" above).
-          RANDOM_TOOL_COUNT="${{ inputs.random-tool-count || '0' }}"
-          PARALLEL_TESTS="${{ inputs.parallel-tests || '32' }}"
-          TEST_PAGE_SIZE="${{ inputs.test-page-size || '0' }}"
-          TEST_PAGE_NUMBER="${{ inputs.test-page-number || '0' }}"
-          TOOL_LIST_FILE="${{ inputs.tool-list-file || '' }}"
-          export GALAXY_URL KEY INSTANCE_NAME
-
-          # Report pinned IDs the server doesn't recognise as testable,
-          # instead of letting them consume a slot in silence. Six data
-          # managers sat in .github/scheduled-tool-ids.txt for months
-          # producing no results at all: they were pinned without the
-          # `data_manager/` path segment the installed tool ids actually
-          # carry, so nothing ever matched them. Advisory only - never fails
-          # the run, and never rewrites the list file itself (version drift
-          # is corrected out of band by
-          # update-scheduled-tool-versions.yaml). Shared between modes 1
-          # and 2 (see the selection-mode comment above): any pinned-style
-          # list, not just the scheduled one, benefits from this check.
-          run_pinned_list_preflight() {
-            curl -sf -H "x-api-key: $KEY" "${GALAXY_URL}api/tools/tests_summary" \
-              | python3 -c "import json, sys; print('\n'.join(json.load(sys.stdin).keys()))" \
-              > /tmp/testable_tool_ids.txt || true
-            if [ -s /tmp/testable_tool_ids.txt ]; then
-              cp /tmp/testable_tool_ids.txt logs/testable-tool-ids.txt
-              python3 .github/scripts/anvil_preflight_tool_ids.py \
-                /tmp/sampled_tool_ids.txt /tmp/testable_tool_ids.txt \
-                .github/excluded-tool-ids.txt \
-                | tee logs/pinned-list-preflight.txt || true
-            else
-              echo "Could not fetch tests_summary; skipping pinned-list pre-flight."
-            fi
-          }
-
-          # Resolve which tool IDs (if any) to test individually - modes 1,
-          # 2 and 3 from the comment above. /tmp/sampled_tool_ids.txt
-          # staying absent/empty means none applies, falling through to the
-          # ALL_TOOLS/paged single-process path below.
-          if [ "${{ github.event_name }}" = "schedule" ]; then
-            awk '!/^[[:space:]]*(#|$)/' .github/scheduled-tool-ids.txt > /tmp/sampled_tool_ids.txt
-            echo "Scheduled run: testing the $(wc -l < /tmp/sampled_tool_ids.txt) tool IDs pinned in .github/scheduled-tool-ids.txt"
-            run_pinned_list_preflight
-          elif [ -n "$TOOL_LIST_FILE" ] && [ -s "$TOOL_LIST_FILE" ]; then
-            awk '!/^[[:space:]]*(#|$)/' "$TOOL_LIST_FILE" > /tmp/sampled_tool_ids.txt
-            echo "Manual run: testing the $(wc -l < /tmp/sampled_tool_ids.txt) tool IDs from $TOOL_LIST_FILE"
-            run_pinned_list_preflight
-          elif [ "$RANDOM_TOOL_COUNT" != "0" ]; then
-            echo "Fetching the full testable tool list to sample $RANDOM_TOOL_COUNT from..."
-            curl -sf -H "x-api-key: $KEY" "${GALAXY_URL}api/tools/tests_summary" \
-              | python3 -c "import json, sys; print('\n'.join(json.load(sys.stdin).keys()))" \
-              > /tmp/all_tool_ids.txt
-            echo "Found $(wc -l < /tmp/all_tool_ids.txt) testable tool IDs"
-            # Drop the categorically-excluded tools before sampling.
-            # .github/excluded-tool-ids.txt holds the list and the reason for
-            # each entry - tools that cannot produce a useful result here no
-            # matter what we fix, so sampling them only manufactures a red
-            # cell. Entries are version-independent fixed substrings, so they
-            # survive regeneration of scheduled-tool-ids.txt. Data managers
-            # are one entry in there rather than a special case: they report
-            # a generic error with no per-test detail, or no report at all,
-            # while their underlying job (a real, often multi-hour index
-            # build) keeps running with nothing left to poll it once the
-            # client's given up - orphaned until GCP Batch's own 24h
-            # max_run_duration eventually kills it (see "Clean up orphaned
-            # GCP Batch jobs" below).
-            EXCLUDE_FILE=.github/excluded-tool-ids.txt
-            if [ -s "$EXCLUDE_FILE" ]; then
-              grep -vE '^\s*(#|$)' "$EXCLUDE_FILE" > /tmp/exclude_patterns.txt
-              grep -v -F -f /tmp/exclude_patterns.txt /tmp/all_tool_ids.txt \
-                > /tmp/all_tool_ids_filtered.txt
-              echo "Excluded $(( $(wc -l < /tmp/all_tool_ids.txt) - $(wc -l < /tmp/all_tool_ids_filtered.txt) ))" \
-                   "tool IDs via $EXCLUDE_FILE ($(wc -l < /tmp/exclude_patterns.txt) patterns)"
-            else
-              cp /tmp/all_tool_ids.txt /tmp/all_tool_ids_filtered.txt
-              echo "No exclusion file at $EXCLUDE_FILE - sampling from all testable tools"
-            fi
-            shuf -n "$RANDOM_TOOL_COUNT" /tmp/all_tool_ids_filtered.txt > /tmp/sampled_tool_ids.txt
-            echo "Sampled $(wc -l < /tmp/sampled_tool_ids.txt) tool IDs from the filtered pool"
-          fi
-
-          if [ -s /tmp/sampled_tool_ids.txt ]; then
-            cp /tmp/sampled_tool_ids.txt logs/sampled-tool-ids.txt
-
-            # Each worker gets its own results file and history name (both
-            # keyed by line number) instead of sharing one - concurrent
-            # processes appending to the same results.json would race, and
-            # concurrently creating a history with the same name for the
-            # first time is a similar TOCTOU race in galaxy-tool-test's own
-            # get-or-create logic. That race is across *different* tools'
-            # processes sharing one file/history, which per-tool files
-            # already solve - it doesn't apply to a single tool's own
-            # --parallel-tests > 1 test cases racing each other within one
-            # process. --parallel-tests 1 was leaving that on the table: a
-            # handful of tools with many test cases (spades: 18, mitohifi:
-            # 11, image_learner/tabular_learner: 5) were running them fully
-            # serially in their one worker slot while the other 31 sat idle
-            # having long since finished their own (usually 1-2 test case)
-            # tools - confirmed live, spades's 18 serialized subtests summed
-            # to 6028s against a 6038s total run (run 260829-120233). Set to
-            # 4 so a tool's own test cases parallelize too, not just
-            # different tools against each other.
-            #
-            # A `while read` loop with manual job-count capping, not `xargs
-            # -n 2`: some real tool IDs contain embedded spaces (e.g.
-            # ".../EMBOSS: compseq14/5.0.0.1"), and xargs's default
-            # whitespace tokenization doesn't know an (index, tool_id)
-            # pair is supposed to stop at a newline - one such tool desyncs
-            # every pairing after it. A first attempt (random-tool-count=200,
-            # run 32485958305) silently dropped 120 of 200 sampled tools
-            # this way - `read` preserves each line, spaces and all.
-            mkdir -p results/by-tool
-            run_one() {
-              local idx="$1" tool_id="$2"
-              galaxy-tool-test \
-                -u "$GALAXY_URL" -k "$KEY" -a "$KEY" \
-                --parallel-tests 4 \
-                --force_path_paste \
-                --download-attempts 3 \
-                "${TEST_DATA_ARGS[@]}" \
-                -t "$tool_id" \
-                -j "results/by-tool/$idx.json" \
-                --history-name "anvil-test-$INSTANCE_NAME-$idx" \
-                --no-history-cleanup \
-                --verbose || true
-            }
-            idx=0
-            while IFS= read -r tool_id; do
-              idx=$((idx + 1))
-              run_one "$idx" "$tool_id" &
-              while [ "$(jobs -r -p | wc -l)" -ge "$PARALLEL_TESTS" ]; do
-                wait -n
-              done
-            done < /tmp/sampled_tool_ids.txt
-            wait
-
-            python3 -c "
-          import json, glob
-          tests = []
-          for path in glob.glob('results/by-tool/*.json'):
-              with open(path) as f:
-                  data = json.load(f)
-              tests.extend(data.get('tests', []))
-          counts = {'success': 0, 'error': 0, 'skip': 0, 'failure': 0}
-          for t in tests:
-              if t.get('has_data'):
-                  status = t.get('data', {}).get('status')
-                  if status in counts:
-                      counts[status] += 1
-          report = {
-              'version': '0.1',
-              'suitename': 'Galaxy Tool Tests',
-              'results': {
-                  'total': sum(counts.values()),
-                  'errors': counts['error'],
-                  'failures': counts['failure'],
-                  'skips': counts['skip'],
-              },
-              'tests': sorted(tests, key=lambda el: el['id']),
-          }
-          with open('results/results.json', 'w') as f:
-              json.dump(report, f)
-          print(f'Merged {len(tests)} test results from {len(glob.glob(\"results/by-tool/*.json\"))} tool-test files')
-          "
-          else
-            PAGE_ARGS=()
-            if [ "$TEST_PAGE_SIZE" != "0" ]; then
-              PAGE_ARGS=(--page-size "$TEST_PAGE_SIZE" --page-number "$TEST_PAGE_NUMBER")
-            fi
-            galaxy-tool-test \
-              -u "$GALAXY_URL" -k "$KEY" -a "$KEY" \
-              --parallel-tests "$PARALLEL_TESTS" \
-              --force_path_paste \
-              --download-attempts 3 \
-              "${TEST_DATA_ARGS[@]}" \
-              "${PAGE_ARGS[@]}" \
-              -j results/results.json \
-              --history-name "anvil-test-$INSTANCE_NAME" \
-              --no-history-cleanup \
-              --verbose
-          fi
+        uses: ./.github/actions/tool-tests
+        with:
+          galaxy-url: http://${{ steps.vm-ip.outputs.ip }}/galaxy/
+          api-key: ${{ steps.api-key.outputs.key }}
+          tool-list-file: ${{ steps.select.outputs.list }}
+          history-prefix: anvil-test-${{ steps.instance.outputs.name }}
+          parallel-tools: ${{ inputs.parallel-tests }}
+          parallel-tests-per-tool: '4'
+          admin: 'true'
+          tool-timeout-seconds: '0'
+          test-client-ref: ${{ steps.select.outputs.test-client-ref }}
 
       # galaxy-tool-test snapshots each job's full details (job_metrics
       # included) the instant it sees state=ok and never looks again -
@@ -1337,6 +1025,17 @@ jobs:
           KEY="${{ steps.api-key.outputs.key }}"
           export GALAXY_URL KEY
           python3 .github/scripts/anvil_backfill_job_metrics.py results/results.json
+
+      # The action rendered the report before the backfill above; render it
+      # again with the action's renderer so it shows the backfilled metrics.
+      - name: Rebuild HTML/xunit report with the backfilled metrics
+        if: ${{ inputs.run-tests }}
+        continue-on-error: true
+        run: |
+          [ -s results/results.json ] || exit 0
+          "$RUNNER_TEMP/planemo-report/bin/planemo" test_reports results/results.json \
+            --test_output results/results.html \
+            --test_output_xunit results/results.xunit
 
       # Individual GCP Batch jobs run on their own separate VMs, entirely
       # independent of the cluster's own control-plane instance - deleting
@@ -1413,13 +1112,6 @@ jobs:
             mkdir -p "$DIR"
             cp "$SRC" "$DIR/"
           fi
-
-      - name: Build HTML/xunit report
-        if: ${{ inputs.run-tests }}
-        run: |
-          "$RUNNER_TEMP/planemo-report/bin/planemo" test_reports results/results.json \
-            --test_output results/results.html \
-            --test_output_xunit results/results.xunit
 
       # logs/galaxy-web.log has been accumulating continuously since "Start
       # continuous Galaxy web/job pod log capture" above, and at 32-way

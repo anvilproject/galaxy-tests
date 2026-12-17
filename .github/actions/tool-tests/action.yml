@@ -2,10 +2,8 @@
 # and leaves results/results.{json,html,xunit} and logs/ in the workspace.
 # The caller checks out this repo and sets up Python 3.12 first.
 #
-# Used by cfde-nightly.yaml. _anvil-deploy-and-test.yaml still runs its own
-# copy of these steps, with the random and paged selection modes this
-# action leaves out; it moves onto the action once the bucket migration's
-# validation window ends (ea plan §7 step 6).
+# Used by _hosted-tool-tests.yaml and _anvil-deploy-and-test.yaml, which
+# chooses its list first (anvil_select_tool_ids.py).
 #
 # Never calls api/tools/tests_summary: on CFDE it holds a web worker for
 # ~10 minutes and then 502s. Tests use the per-tool test_data API instead.
@@ -20,7 +18,7 @@ inputs:
     description: API key of the account the tests run as
     required: true
   tool-list-file:
-    description: Repo-relative file of tool ids, one per line
+    description: File of tool ids, one per line, repo-relative or absolute
     required: true
   history-prefix:
     description: Each tool's history is named <prefix>-<n>; also what purge matches
@@ -38,7 +36,7 @@ inputs:
     description: Purge the histories this run created once the report is built
     default: 'false'
   tool-timeout-seconds:
-    description: Wall-clock ceiling for all of one tool's tests
+    description: Wall-clock ceiling for all of one tool's tests; 0 for none
     default: '3600'
   test-client-ref:
     description: Galaxy branch, tag or commit to install galaxy-tool-test from (the instance's test_client_ref)
@@ -74,25 +72,41 @@ runs:
         python -m venv "$RUNNER_TEMP/planemo-report"
         "$RUNNER_TEMP/planemo-report/bin/python" -m pip install 'planemo==0.75.47'
 
-    # Galaxy's built-in tools keep their test data in Galaxy's own tree,
-    # which no server serves; see the AnVIL workflow's step of the same name.
+    # The client looks in these only after the server failed to supply a
+    # test input, so they can only add passes. They hold what no server
+    # serves: Galaxy's built-in tools keep their test data in Galaxy's own
+    # tree (core fixtures in galaxy's test-data/, the rest moved out to
+    # galaxy-test-data; neither alone covers them, 2026-08-24). The galaxy
+    # checkout follows the release the server reports; galaxy-test-data has
+    # no release branches. A failed clone costs coverage, not the run.
     - name: Fetch Galaxy test-data for client-side fallback
       shell: bash
       env:
         GALAXY_URL: ${{ inputs.galaxy-url }}
       run: |
         mkdir -p logs
+        clone_retry() {
+          local dest="$1"; shift
+          for attempt in 1 2 3; do
+            rm -rf "$dest"
+            if git clone --quiet "$@" "$dest"; then return 0; fi
+            echo "Clone of $dest failed (attempt $attempt/3)"
+            sleep 5
+          done
+          rm -rf "$dest"
+          return 1
+        }
         VERSION_MAJOR="$(curl -sf "${GALAXY_URL}api/version" \
           | python3 -c "import json,sys; print(json.load(sys.stdin).get('version_major',''))" 2>/dev/null || true)"
         if [ -n "$VERSION_MAJOR" ] \
-           && git clone --quiet --depth 1 --filter=blob:none --sparse \
-                --branch "release_$VERSION_MAJOR" https://github.com/galaxyproject/galaxy "$RUNNER_TEMP/galaxy-src" \
+           && clone_retry "$RUNNER_TEMP/galaxy-src" --depth 1 --filter=blob:none --sparse \
+                --branch "release_$VERSION_MAJOR" https://github.com/galaxyproject/galaxy \
            && git -C "$RUNNER_TEMP/galaxy-src" sparse-checkout set test-data; then
           echo "Got galaxy release_$VERSION_MAJOR test-data"
         else
           echo "::warning::Could not fetch Galaxy test-data for release_$VERSION_MAJOR"
         fi
-        git clone --quiet --depth 1 https://github.com/galaxyproject/galaxy-test-data "$RUNNER_TEMP/galaxy-test-data" \
+        clone_retry "$RUNNER_TEMP/galaxy-test-data" --depth 1 https://github.com/galaxyproject/galaxy-test-data \
           || echo "::warning::Could not fetch galaxy-test-data"
         for d in "$RUNNER_TEMP/galaxy-src/test-data" "$RUNNER_TEMP/galaxy-test-data"; do
           if [ -d "$d" ]; then echo "$d"; fi
@@ -141,13 +155,17 @@ runs:
         if [ "$ADMIN" = "true" ]; then
           EXTRA_ARGS+=(-a "$KEY" --force_path_paste)
         fi
+        TIME_LIMIT=()
+        if [ "$TOOL_TIMEOUT" != "0" ]; then
+          TIME_LIMIT=(timeout "$TOOL_TIMEOUT")
+        fi
 
         # One results file and history per tool, keyed by line number:
         # concurrent tools sharing either would race. `read` rather than
         # xargs because some tool ids contain spaces.
         run_one() {
           local idx="$1" tool_id="$2" status=0
-          timeout "$TOOL_TIMEOUT" galaxy-tool-test \
+          "${TIME_LIMIT[@]}" galaxy-tool-test \
             -u "$GALAXY_URL" -k "$KEY" \
             --parallel-tests "$PARALLEL_TESTS_PER_TOOL" \
             --download-attempts 3 \

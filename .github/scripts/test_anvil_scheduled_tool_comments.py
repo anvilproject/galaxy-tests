@@ -55,10 +55,10 @@ class ScheduledToolCommentsTest(unittest.TestCase):
             self.assertEqual(pinned.read_text(), f"{slow}\n" + disabled + f"{fast}\n")
             self.assertIn("Sorted 2 tool IDs", output.getvalue())
 
-    def test_workflow_filters_comments_and_blanks_without_splitting_ids(self):
-        workflow = (SCRIPTS.parent / "workflows/_anvil-deploy-and-test.yaml").read_text()
-        patterns = re.findall(r"awk '([^']+)' .+ > /tmp/sampled_tool_ids.txt", workflow)
-        self.assertEqual(len(patterns), 2, "Both scheduled and manual lists must be filtered")
+    def test_tool_tests_action_filters_comments_and_blanks_without_splitting_ids(self):
+        action = (SCRIPTS.parent / "actions/tool-tests/action.yml").read_text()
+        patterns = re.findall(r"awk '([^']+)' .+ > logs/sampled-tool-ids.txt", action)
+        self.assertEqual(len(patterns), 1, "The action must filter the list it is given")
         with tempfile.TemporaryDirectory() as directory:
             pinned = Path(directory) / "pinned.txt"
             pinned.write_text("# paused\n  # tools/busco/1.0\n\n \t\ntools/EMBOSS: compseq14/1.0\ntools/active/1.0\n")
