@@ -70,6 +70,16 @@
         input.focus();
         update();
       });
+      // Esc clears the search, or leaves the box once it is empty.
+      input.addEventListener("keydown", function (evt) {
+        if (evt.key !== "Escape") return;
+        if (input.value) {
+          input.value = "";
+          update();
+        } else {
+          input.blur();
+        }
+      });
     };
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">

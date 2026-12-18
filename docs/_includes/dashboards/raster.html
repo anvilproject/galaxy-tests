@@ -10,8 +10,7 @@
   tool's failing tests and their tracebacks. Tools appear the first time
   they're actually tested, so the row list grows over time rather than
   starting from a fixed list. Tools with no results in the runs currently
-  shown (excluded or dropped from the tested set) are hidden; the button
-  next to the search box shows them. The bar above each run column shows how
+  shown (excluded or dropped from the tested set) are hidden. The bar above each run column shows how
   many tools it affected and how much of the toolset it actually covered (click
   it for a run-wide breakdown); the bar to the right of each tool shows how
   often that tool has had trouble over the runs currently shown (click it,
@@ -37,11 +36,13 @@
     <span class="gx-legend2__item"><span class="gx-swatch2" style="background:#d19e00"></span>Partial</span>
     <span class="gx-legend2__item"><span class="gx-swatch2" style="background:#b91c1c"></span>Mostly not run</span>
   </span>
+  <label class="gx-density-switch" title="Shorter rows, to see the whole tool list at once">
+    <input type="checkbox" id="gx-density-overview" role="switch">
+    Overview
+  </label>
 </div>
 
-<div class="gx-raster-controls">
-  <span class="gx-raster-left-controls">
-  <span class="gx-raster-nav-row">
+<div class="gx-raster-controls gx-raster-controls--three-part">
   <span class="gx-raster-nav">
     <button id="gx-raster-older-page" type="button">&laquo;</button>
     <button id="gx-raster-older" type="button" aria-label="One run older" title="One run older">&lsaquo;</button>
@@ -50,17 +51,10 @@
     <button id="gx-raster-newer-page" type="button">&raquo;</button>
     <button id="gx-raster-latest" type="button" title="Jump to the newest run">Latest</button>
   </span>
-  <span id="gx-raster-window"></span>
-  </span>
-  <span class="gx-raster-nav-row">
   <span class="gx-tool-search">
-    <input id="gx-raster-search" type="text" placeholder="Find a tool…" aria-label="Find a tool" class="gx-tool-search__input">
+    <input id="gx-raster-search" type="text" placeholder="Find a tool (press /)" aria-label="Find a tool" aria-keyshortcuts="/" class="gx-tool-search__input">
     <button type="button" class="gx-tool-search__clear" aria-label="Clear search" hidden>&times;</button>
   </span>
-  <button id="gx-raster-untested" type="button" hidden></button>
-  </span>
-  </span>
-  <span class="gx-raster-view-toggles">
   <span class="gx-filter-toggle">
     Show:
     <span class="gx-filter-toggle__group">
@@ -68,14 +62,6 @@
       <button type="button" id="gx-raster-filter-changed" class="gx-filter-toggle__option" disabled>Changed</button>
     </span>
     <button id="gx-raster-compare" type="button" aria-pressed="false" disabled>Compare</button>
-  </span>
-  <span class="gx-density-toggle">
-    Density:
-    <span class="gx-density-toggle__group">
-      <button type="button" id="gx-density-comfortable" class="gx-density-toggle__option is-active">Comfortable</button>
-      <button type="button" id="gx-density-compact" class="gx-density-toggle__option">Overview</button>
-    </span>
-  </span>
   </span>
 </div>
 
@@ -147,61 +133,61 @@
     background: linear-gradient(to right, #f3f4f6, #3a3a3a);
     border: 1px solid rgba(37, 83, 123, 0.15);
   }
-  .gx-raster-left-controls {
-    display: inline-flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.4rem;
-  }
-  .gx-raster-nav-row {
-    display: inline-flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 0.75rem;
-  }
-  .gx-raster-view-toggles {
+  .gx-density-switch {
     margin-left: auto;
     display: inline-flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 0.4rem;
-  }
-  .gx-density-toggle {
-    display: inline-flex;
     align-items: center;
-    gap: 0.5rem;
-    font-size: 0.85rem;
-    color: var(--galaxy-grey);
-  }
-  .gx-density-toggle__group {
-    display: inline-flex;
-  }
-  .gx-density-toggle__option {
-    font: inherit;
-    font-size: 0.85rem;
-    padding: 0.3rem 0.6rem;
-    border: 1px solid rgba(37, 83, 123, 0.25);
-    background: #fff;
-    color: var(--galaxy-grey);
+    gap: 0.45rem;
     cursor: pointer;
+    user-select: none;
   }
-  .gx-density-toggle__option:first-of-type {
-    border-radius: 0.375rem 0 0 0.375rem;
-    border-right: none;
+  .gx-density-switch input {
+    appearance: none;
+    position: relative;
+    width: 1.9rem;
+    height: 1.05rem;
+    margin: 0;
+    border-radius: 1rem;
+    background: rgba(37, 83, 123, 0.25);
+    cursor: pointer;
+    transition: background 0.15s;
   }
-  .gx-density-toggle__option:last-of-type {
-    border-radius: 0 0.375rem 0.375rem 0;
+  .gx-density-switch input::before {
+    content: "";
+    position: absolute;
+    top: 0.15rem;
+    left: 0.15rem;
+    width: 0.75rem;
+    height: 0.75rem;
+    border-radius: 50%;
+    background: #fff;
+    transition: transform 0.15s;
   }
-  .gx-density-toggle__option.is-active {
-    background: rgba(37, 83, 123, 0.1);
-    color: var(--galaxy-primary);
-    font-weight: 500;
+  .gx-density-switch input:checked {
+    background: var(--galaxy-primary);
+  }
+  .gx-density-switch input:checked::before {
+    transform: translateX(0.85rem);
+  }
+  .gx-density-switch input:focus-visible {
+    outline: 2px solid var(--galaxy-primary);
+    outline-offset: 2px;
+  }
+  /* Navigation left, search centered, filters right. */
+  .gx-raster-controls--three-part {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+  }
+  .gx-raster-controls--three-part > .gx-raster-nav {
+    justify-self: start;
+  }
+  .gx-raster-controls--three-part > .gx-filter-toggle {
+    justify-self: end;
   }
   .gx-filter-toggle {
     display: inline-flex;
     align-items: center;
     gap: 0.5rem;
-    margin-left: 0.75rem;
     font-size: 0.85rem;
     color: var(--galaxy-grey);
   }
@@ -251,8 +237,7 @@
     cursor: pointer;
   }
   /* :not(:last-of-type), not just :first-of-type, so the internal seams
-     stay single-width regardless of how many pills there are (density's
-     two-button version above only needs the simpler first/last rule). */
+     stay single-width regardless of how many pills there are. */
   .gx-filter-toggle__group .gx-filter-toggle__option:not(:last-of-type) {
     border-right: none;
   }
@@ -593,7 +578,8 @@
   var CELL_GAP = 1;
   var RIGHT_MARGIN_W = NORMAL_CELL_W * 5;
   var GRID_MARGIN_GAP = 9; // breathing room before the recurrence margin/History
-  var DATE_LABEL_H = 14; // sparse "8/15"-style run labels above the bars
+  var DATE_LABEL_H = 15; // sparse "8/15"-style run labels above the bars
+  var HEADER_FONT = "11px 'Atkinson Hyperlegible', sans-serif";
   var DATE_BAR_GAP = 8; // extra header height so bars read as a small chart
   var BAR_MAX_H = 30;
   var BAR_GAP = 2;
@@ -1012,7 +998,6 @@
     var scrubber = document.getElementById("gx-raster-scrub");
     var compareBtn = document.getElementById("gx-raster-compare");
     var filterChangedBtn = document.getElementById("gx-raster-filter-changed");
-    var windowLabel = document.getElementById("gx-raster-window");
     var backdrop = document.getElementById("gx-inspector-backdrop");
     var inspector = document.getElementById("gx-inspector");
     var inspectorClose = document.getElementById("gx-inspector-close");
@@ -1022,10 +1007,8 @@
     var inspectorNext = document.getElementById("gx-inspector-next");
     var inspectorReport = document.getElementById("gx-inspector-report");
     var searchInput = document.getElementById("gx-raster-search");
-    var densityComfortableBtn = document.getElementById("gx-density-comfortable");
-    var densityCompactBtn = document.getElementById("gx-density-compact");
+    var densitySwitch = document.getElementById("gx-density-overview");
     var filterBothBtn = document.getElementById("gx-raster-filter-both");
-    var untestedBtn = document.getElementById("gx-raster-untested");
 
     var tools = matrix.tools;
     var runs = matrix.runs;
@@ -1052,7 +1035,6 @@
     var compareMode = false;
     var pointerOverGrid = false;
     var MIN_COMPARED_RUNS = 2;
-    var showUntested = false; // whether rows with no cells in the visible run window are drawn
     var searchQuery = ""; // lowercased free text - rows whose shortName doesn't contain it are hidden, combines with toolFilter
     var visibleTools = tools; // recomputed at the top of every draw() - the filtered row set
     var searchHighlightRow = null;
@@ -1171,16 +1153,12 @@
       var matchingTools = tools
         .filter(function (toolId) { return toolFilter === "all" || toolMatchesFilter(toolId, toolFilter, matrix, anchorRuns); })
         .filter(function (toolId) { return !searchQuery || shortName(toolId).toLowerCase().indexOf(searchQuery) >= 0; });
-      var testedTools = matchingTools.filter(function (toolId) {
+      // Tools with no result in any run shown (excluded, or dropped from
+      // the tested set) are left out.
+      visibleTools = matchingTools.filter(function (toolId) {
         var toolCells = matrix.cells[toolId] || {};
         return visibleRuns.some(function (runId) { return toolCells[runId]; });
       });
-      var untestedCount = matchingTools.length - testedTools.length;
-      visibleTools = showUntested ? matchingTools : testedTools;
-      untestedBtn.hidden = untestedCount === 0;
-      untestedBtn.textContent = (showUntested ? "Hide " : "Show ") + untestedCount + " untested";
-      untestedBtn.title = untestedCount + (untestedCount === 1 ? " tool has" : " tools have") +
-        " no results in the runs shown (excluded, or dropped from the tested set)";
       rebuildLetterLandmarks();
 
       var dpr = window.devicePixelRatio || 1;
@@ -1210,7 +1188,7 @@
 
       // Sparse: only as many date labels as comfortably fit, always
       // including the first and last visible run.
-      var maxLabelsByWidth = Math.max(1, Math.floor((nCols * CELL_W) / 40));
+      var maxLabelsByWidth = Math.max(1, Math.floor((nCols * CELL_W) / 48));
       var labelCount = Math.max(1, Math.min(MAX_DATE_LABELS, maxLabelsByWidth));
       var labelStep = showingComparedOnly() ? 1 : Math.max(1, Math.ceil(visibleRuns.length / labelCount));
 
@@ -1334,16 +1312,10 @@
 
       var firstRun = manifestByRun[visibleRuns[0]];
       var lastRun = manifestByRun[visibleRuns[visibleRuns.length - 1]];
-      var dateRange = firstRun && lastRun ? fmtShort(firstRun.timestamp) + " → " + fmtShort(lastRun.timestamp) : "";
-      if (showingComparedOnly()) {
-        windowLabel.textContent = "Comparing " + checkedRuns.length + " checked runs" +
-          (checkedRuns.length > nCols ? " (" + nCols + " fit)" : "");
-      } else {
-        windowLabel.textContent =
-          "Runs " + (windowStart + 1) + "–" + (windowStart + nCols) + " of " + runs.length +
-          (dateRange ? " · " + dateRange : "");
-      }
-      windowLabel.title = firstRun && lastRun ? fmtDate(firstRun.timestamp) + " → " + fmtDate(lastRun.timestamp) : "";
+      scrubber.title = firstRun && lastRun
+        ? "Runs " + (windowStart + 1) + "–" + (windowStart + nCols) + " of " + runs.length + ": " +
+          fmtDate(firstRun.timestamp) + " → " + fmtDate(lastRun.timestamp)
+        : "";
       compareBtn.disabled = !canCompare();
       compareBtn.classList.toggle("is-active", showingComparedOnly());
       compareBtn.setAttribute("aria-pressed", String(showingComparedOnly()));
@@ -1403,11 +1375,19 @@
         var isLastCol = col === c.visibleRuns.length - 1;
         if (col % c.labelStep === 0 || isLastCol) {
           ctx.save();
-          ctx.font = "9px 'Atkinson Hyperlegible', sans-serif";
-          ctx.textAlign = "center";
+          ctx.font = HEADER_FONT;
           ctx.textBaseline = "top";
           ctx.fillStyle = "#58585a";
-          ctx.fillText(fmtAxisDate(run.timestamp), x + (CELL_W - CELL_GAP) / 2, offsetY);
+          var dateLabel = fmtAxisDate(run.timestamp);
+          var columnRight = x + CELL_W - CELL_GAP;
+          // A centered last label would run into the History divider.
+          if (isLastCol && x + CELL_W / 2 + ctx.measureText(dateLabel).width / 2 > columnRight) {
+            ctx.textAlign = "right";
+            ctx.fillText(dateLabel, columnRight, offsetY);
+          } else {
+            ctx.textAlign = "center";
+            ctx.fillText(dateLabel, x + (CELL_W - CELL_GAP) / 2, offsetY);
+          }
           ctx.restore();
         }
 
@@ -1429,7 +1409,7 @@
       // "History" label once, above the recurrence margin - it reads as
       // one more run column otherwise.
       ctx.save();
-      ctx.font = "9px 'Atkinson Hyperlegible', sans-serif";
+      ctx.font = HEADER_FONT;
       ctx.textAlign = "center";
       ctx.textBaseline = "top";
       ctx.fillStyle = "#58585a";
@@ -2253,10 +2233,6 @@
         draw();
       });
     });
-    untestedBtn.addEventListener("click", function () {
-      showUntested = !showUntested;
-      draw();
-    });
 
     // Scrolls to the row and leaves a persistent outline briefly - the
     // amber label-column stroke plus the same full row-band the crosshair
@@ -2280,6 +2256,17 @@
         draw();
       }, 1500);
     }
+
+    // "/" focuses the search box, as on GitHub, unless the user is typing.
+    document.addEventListener("keydown", function (evt) {
+      if (evt.key !== "/" || evt.ctrlKey || evt.metaKey || evt.altKey) return;
+      var target = evt.target;
+      var tag = target && target.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (target && target.isContentEditable)) return;
+      evt.preventDefault();
+      searchInput.focus();
+      searchInput.select();
+    });
 
     ttToolSearch(searchInput, function (query) {
       searchQuery = query;
@@ -2311,12 +2298,12 @@
       if (next === density) return;
       density = next;
       CELL_H = density === "readable" ? READABLE_CELL_H : OVERVIEW_CELL_H;
-      densityComfortableBtn.classList.toggle("is-active", density === "readable");
-      densityCompactBtn.classList.toggle("is-active", density === "overview");
+      densitySwitch.checked = density === "overview";
       draw();
     }
-    densityComfortableBtn.addEventListener("click", function () { setDensity("readable"); });
-    densityCompactBtn.addEventListener("click", function () { setDensity("overview"); });
+    densitySwitch.addEventListener("change", function () {
+      setDensity(densitySwitch.checked ? "overview" : "readable");
+    });
 
     // Clicking the active pill again clears back to "all" - clicking a
     // different one switches directly, same toggle-vs-switch behavior as
