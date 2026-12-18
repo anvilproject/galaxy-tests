@@ -40,9 +40,27 @@
 </div>
 
 <div class="gx-raster-controls">
-  <button id="gx-raster-older" type="button">&larr; older</button>
+  <span class="gx-raster-left-controls">
+  <span class="gx-raster-nav-row">
+  <span class="gx-raster-nav">
+    <button id="gx-raster-older-page" type="button">&laquo;</button>
+    <button id="gx-raster-older" type="button" aria-label="One run older" title="One run older">&lsaquo;</button>
+    <input id="gx-raster-scrub" type="range" min="0" max="0" step="1" value="0" aria-label="Run window position">
+    <button id="gx-raster-newer" type="button" aria-label="One run newer" title="One run newer">&rsaquo;</button>
+    <button id="gx-raster-newer-page" type="button">&raquo;</button>
+    <button id="gx-raster-latest" type="button" title="Jump to the newest run">Latest</button>
+  </span>
   <span id="gx-raster-window"></span>
-  <button id="gx-raster-newer" type="button">newer &rarr;</button>
+  </span>
+  <span class="gx-raster-nav-row">
+  <span class="gx-tool-search">
+    <input id="gx-raster-search" type="text" placeholder="Find a tool…" aria-label="Find a tool" class="gx-tool-search__input">
+    <button type="button" class="gx-tool-search__clear" aria-label="Clear search" hidden>&times;</button>
+  </span>
+  <button id="gx-raster-untested" type="button" hidden></button>
+  </span>
+  </span>
+  <span class="gx-raster-view-toggles">
   <span class="gx-filter-toggle">
     Show:
     <span class="gx-filter-toggle__group">
@@ -58,16 +76,7 @@
       <button type="button" id="gx-density-compact" class="gx-density-toggle__option">Overview</button>
     </span>
   </span>
-</div>
-
-<div class="gx-raster-controls">
-  <span class="gx-tool-search">
-    <input id="gx-raster-search" type="text" placeholder="Find a tool…" aria-label="Find a tool" class="gx-tool-search__input">
-    <button type="button" class="gx-tool-search__clear" aria-label="Clear search" hidden>&times;</button>
   </span>
-  <button id="gx-raster-untested" type="button" hidden></button>
-  <span class="gx-jump-label">Jump to</span>
-  <div id="gx-raster-jump" class="gx-raster-jump"></div>
 </div>
 
 <div id="gx-raster-container" class="gx-raster-container">
@@ -138,31 +147,26 @@
     background: linear-gradient(to right, #f3f4f6, #3a3a3a);
     border: 1px solid rgba(37, 83, 123, 0.15);
   }
-  .gx-jump-label {
-    font-size: 0.85rem;
+  .gx-raster-left-controls {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.4rem;
   }
-  .gx-raster-jump {
-    display: flex;
+  .gx-raster-nav-row {
+    display: inline-flex;
+    align-items: center;
     flex-wrap: wrap;
-    gap: 0.15rem;
+    gap: 0.75rem;
   }
-  .gx-raster-jump button {
-    font: inherit;
-    font-size: 0.75rem;
-    width: 1.6rem;
-    height: 1.6rem;
-    padding: 0;
-    border: 1px solid rgba(37, 83, 123, 0.2);
-    border-radius: 0.25rem;
-    background: #fff;
-    color: var(--galaxy-primary);
-    cursor: pointer;
-  }
-  .gx-raster-jump button:hover {
-    background: rgba(255, 215, 0, 0.1);
+  .gx-raster-view-toggles {
+    margin-left: auto;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.4rem;
   }
   .gx-density-toggle {
-    margin-left: auto;
     display: inline-flex;
     align-items: center;
     gap: 0.5rem;
@@ -203,6 +207,21 @@
   }
   .gx-filter-toggle__group {
     display: inline-flex;
+  }
+  .gx-raster-nav {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+  .gx-raster-nav #gx-raster-scrub {
+    width: 12rem;
+    accent-color: var(--galaxy-primary);
+    cursor: pointer;
+  }
+  /* visibility, not hidden, so the controls after it do not shift when it
+     appears. */
+  .gx-raster-nav #gx-raster-latest.is-at-latest {
+    visibility: hidden;
   }
   /* Prefixed with the .gx-filter-toggle__group ancestor (not just
      .gx-filter-toggle__option alone) so every rule here outranks
@@ -968,6 +987,10 @@
     var tooltip = document.getElementById("gx-raster-tooltip");
     var olderBtn = document.getElementById("gx-raster-older");
     var newerBtn = document.getElementById("gx-raster-newer");
+    var olderPageBtn = document.getElementById("gx-raster-older-page");
+    var newerPageBtn = document.getElementById("gx-raster-newer-page");
+    var latestBtn = document.getElementById("gx-raster-latest");
+    var scrubber = document.getElementById("gx-raster-scrub");
     var windowLabel = document.getElementById("gx-raster-window");
     var backdrop = document.getElementById("gx-inspector-backdrop");
     var inspector = document.getElementById("gx-inspector");
@@ -978,7 +1001,6 @@
     var inspectorNext = document.getElementById("gx-inspector-next");
     var inspectorReport = document.getElementById("gx-inspector-report");
     var searchInput = document.getElementById("gx-raster-search");
-    var jumpIndex = document.getElementById("gx-raster-jump");
     var densityComfortableBtn = document.getElementById("gx-density-comfortable");
     var densityCompactBtn = document.getElementById("gx-density-compact");
     var filterErrorBtn = document.getElementById("gx-raster-filter-error");
@@ -1022,6 +1044,10 @@
     function computeCols() {
       var available = container.clientWidth - LABEL_WIDTH - RIGHT_MARGIN_W;
       return Math.max(1, Math.min(runs.length, Math.floor(available / CELL_W)));
+    }
+
+    function pageStep() {
+      return Math.max(1, Math.floor(nCols / 2));
     }
 
     function clampWindow() {
@@ -1076,7 +1102,7 @@
       untestedBtn.textContent = (showUntested ? "Hide " : "Show ") + untestedCount + " untested";
       untestedBtn.title = untestedCount + (untestedCount === 1 ? " tool has" : " tools have") +
         " no results in the runs shown (excluded, or dropped from the tested set)";
-      rebuildJumpIndex();
+      rebuildLetterLandmarks();
 
       var dpr = window.devicePixelRatio || 1;
       var widthCss = LABEL_WIDTH + nCols * CELL_W + RIGHT_MARGIN_W;
@@ -1211,7 +1237,7 @@
         }
       }
 
-      // Transient highlight for search/jump-index results, cleared after a
+      // Transient highlight for search results, cleared after a
       // beat.
       if (searchHighlightRow !== null) {
         ctx.strokeStyle = "#d19e00";
@@ -1225,8 +1251,20 @@
         "Runs " + (windowStart + 1) + "–" + (windowStart + nCols) + " of " + runs.length +
         (firstRun && lastRun ? " · " + fmtShort(firstRun.timestamp) + " → " + fmtShort(lastRun.timestamp) : "");
       windowLabel.title = firstRun && lastRun ? fmtDate(firstRun.timestamp) + " → " + fmtDate(lastRun.timestamp) : "";
-      olderBtn.disabled = windowStart <= 0;
-      newerBtn.disabled = windowStart + nCols >= runs.length;
+      var atOldest = windowStart <= 0;
+      var atLatest = windowStart + nCols >= runs.length;
+      olderBtn.disabled = olderPageBtn.disabled = atOldest;
+      newerBtn.disabled = newerPageBtn.disabled = atLatest;
+      latestBtn.classList.toggle("is-at-latest", atLatest);
+      latestBtn.disabled = atLatest;
+      var step = pageStep();
+      olderPageBtn.title = "Back " + step + " runs";
+      newerPageBtn.title = "Forward " + step + " runs";
+      olderPageBtn.setAttribute("aria-label", olderPageBtn.title);
+      newerPageBtn.setAttribute("aria-label", newerPageBtn.title);
+      scrubber.max = String(Math.max(0, runs.length - nCols));
+      scrubber.value = String(windowStart);
+      scrubber.disabled = runs.length <= nCols;
 
       drawOverlay(widthCss, gridRight);
     }
@@ -2023,6 +2061,28 @@
       windowStart += 1;
       draw();
     });
+    olderPageBtn.addEventListener("click", function () {
+      windowStart -= pageStep();
+      draw();
+    });
+    newerPageBtn.addEventListener("click", function () {
+      windowStart += pageStep();
+      draw();
+    });
+    latestBtn.addEventListener("click", function () {
+      windowStart = runs.length - nCols;
+      draw();
+    });
+    // Coalesce drag events to one redraw per frame.
+    var scrubFrame = null;
+    scrubber.addEventListener("input", function () {
+      windowStart = Number(scrubber.value);
+      if (scrubFrame !== null) return;
+      scrubFrame = requestAnimationFrame(function () {
+        scrubFrame = null;
+        draw();
+      });
+    });
     untestedBtn.addEventListener("click", function () {
       showUntested = !showUntested;
       draw();
@@ -2060,33 +2120,22 @@
       if (evt.key === "Enter" && visibleTools.length) scrollToRow(0);
     });
 
-    // One button per first letter actually present among the (already
-    // alphabetical) visible tool names - jumps to that letter's first row.
-    // firstRowLetters is the reverse lookup (row -> letter), used to mark
-    // section landmarks in the otherwise-blank overview-mode label column.
-    // Rebuilt on every draw(), not just
-    // once at startup, since the "Errors & failures only" filter changes
-    // which tools occupy which row.
-    var firstRowForLetter = {};
+    // Row -> first letter, for the rows where a new initial starts among
+    // the (alphabetical) visible tools: section landmarks in the
+    // otherwise-blank overview-mode label column. Rebuilt on every draw()
+    // since the filters change which tools occupy which row.
     var firstRowLetters = {};
-    function rebuildJumpIndex() {
-      firstRowForLetter = {};
+    function rebuildLetterLandmarks() {
       firstRowLetters = {};
+      var seen = {};
       visibleTools.forEach(function (toolId, idx) {
         var letter = shortName(toolId).charAt(0).toUpperCase();
-        if (!(letter in firstRowForLetter)) {
-          firstRowForLetter[letter] = idx;
+        if (!seen[letter]) {
+          seen[letter] = true;
           firstRowLetters[idx] = letter;
         }
       });
-      jumpIndex.innerHTML = Object.keys(firstRowForLetter).sort().map(function (letter) {
-        return '<button type="button" data-letter="' + escapeHtml(letter) + '">' + escapeHtml(letter) + "</button>";
-      }).join("");
     }
-    jumpIndex.addEventListener("click", function (evt) {
-      var letter = evt.target.getAttribute && evt.target.getAttribute("data-letter");
-      if (letter && letter in firstRowForLetter) scrollToRow(firstRowForLetter[letter]);
-    });
 
     function setDensity(next) {
       if (next === density) return;
