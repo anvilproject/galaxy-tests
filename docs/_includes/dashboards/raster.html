@@ -64,10 +64,10 @@
   <span class="gx-filter-toggle">
     Show:
     <span class="gx-filter-toggle__group">
-      <button type="button" id="gx-raster-filter-error" class="gx-filter-toggle__option">Errors</button>
-      <button type="button" id="gx-raster-filter-failure" class="gx-filter-toggle__option">Failures</button>
       <button type="button" id="gx-raster-filter-both" class="gx-filter-toggle__option">Errors or Failures</button>
+      <button type="button" id="gx-raster-filter-changed" class="gx-filter-toggle__option" disabled>Changed</button>
     </span>
+    <button id="gx-raster-compare" type="button" aria-pressed="false" disabled>Compare</button>
   </span>
   <span class="gx-density-toggle">
     Density:
@@ -222,6 +222,15 @@
      appears. */
   .gx-raster-nav #gx-raster-latest.is-at-latest {
     visibility: hidden;
+  }
+  .gx-raster-controls #gx-raster-compare.is-active {
+    background: rgba(37, 83, 123, 0.1);
+    font-weight: 500;
+  }
+  .gx-filter-toggle__group .gx-filter-toggle__option:disabled,
+  .gx-raster-controls #gx-raster-compare:disabled {
+    cursor: default;
+    opacity: 0.45;
   }
   /* Prefixed with the .gx-filter-toggle__group ancestor (not just
      .gx-filter-toggle__option alone) so every rule here outranks
@@ -574,21 +583,27 @@
 
   var LABEL_WIDTH = 180;
   var LABEL_PAD_LEFT = 12;
-  var CELL_W = 14;
+  var NORMAL_CELL_W = 14;
+  var COMPARE_CELL_W = 44; // wide enough for every column's date label
+  var CELL_W = NORMAL_CELL_W; // mutated by Compare mode
   var READABLE_CELL_H = 16;
   var READABLE_FONT_PX = 12;
   var OVERVIEW_CELL_H = 6;
   var CELL_H = READABLE_CELL_H; // mutated by the density toggle
   var CELL_GAP = 1;
-  var RIGHT_MARGIN_W = CELL_W * 5;
+  var RIGHT_MARGIN_W = NORMAL_CELL_W * 5;
   var GRID_MARGIN_GAP = 9; // breathing room before the recurrence margin/History
   var DATE_LABEL_H = 14; // sparse "8/15"-style run labels above the bars
   var DATE_BAR_GAP = 8; // extra header height so bars read as a small chart
   var BAR_MAX_H = 30;
   var BAR_GAP = 2;
   var STRIP_H = 3;
-  var TOP_PAD_BOTTOM = 10; // gap between the coverage strip and the rows
-  var TOP_MARGIN_H = DATE_LABEL_H + DATE_BAR_GAP + BAR_MAX_H + BAR_GAP + STRIP_H + TOP_PAD_BOTTOM;
+  var CHECK_GAP = 4; // between the coverage strip and the run checkboxes
+  var CHECK_ROW_H = 12; // run checkboxes, right above the column they pick
+  var CHECK_BOX = 10;
+  var TOP_PAD_BOTTOM = 4; // gap between the checkboxes and the rows
+  var CHECK_ROW_TOP = DATE_LABEL_H + DATE_BAR_GAP + BAR_MAX_H + BAR_GAP + STRIP_H + CHECK_GAP;
+  var TOP_MARGIN_H = CHECK_ROW_TOP + CHECK_ROW_H + TOP_PAD_BOTTOM;
   var MAX_DATE_LABELS = 6; // sparse - not one per column
   var BOTTOM_PAD_H = 24; // breathing room below the last row
 
@@ -601,6 +616,7 @@
   };
   var STRIPE_COLOR = "rgba(37, 83, 123, 0.06)";
   var HOVER_COLOR = "rgba(37, 83, 123, 0.2)";
+  var CHECKED_TINT = "rgba(255, 215, 0, 0.18)"; // checked run columns in the normal view
   var COVERAGE_COLORS = { normal: "#9aa5b1", partial: "#d19e00", sparse: "#b91c1c" };
   var COVERAGE_LABELS = { normal: "Normal coverage", partial: "Partial coverage", sparse: "Sparse coverage" };
 
@@ -694,22 +710,25 @@
     return "mixed";
   }
 
-  // Row-filter predicate for the Errors/Failures/Errors or Failures pill -
-  // based on the single latest run overall (not whatever window happens to
-  // be paged into view, and not "ever, across any visible run"), so a
-  // tool's category reflects its current status rather than accumulating
-  // every kind of trouble it's ever had. Errors and Failures are each an
-  // exact match (a "mixed" cell - both a failure and an error in the same
-  // run - is neither) so the three pills actually partition the unhealthy
-  // tools instead of overlapping; "Errors or Failures" is the union of
-  // all three problem classifications, mixed included.
-  function toolMatchesFilter(toolId, filter, matrix) {
+  // Row-filter predicate for the Show pills, judged on anchorRuns: the
+  // single latest run overall normally (not whatever window is paged into
+  // view, so a tool's category reflects its current status), or the checked
+  // runs once two or more are checked, where a tool matches if any of them
+  // does. "both" (Errors or Failures) keeps any problem classification,
+  // mixed included. "Changed" keeps tools
+  // whose result differs between the anchor runs, where having no result
+  // counts as a result: a tool that newly errors without producing tests,
+  // or one dropped from the pinned list, is a change worth seeing.
+  function toolMatchesFilter(toolId, filter, matrix, anchorRuns) {
     if (filter === "all") return true;
-    var latestRun = matrix.runs[matrix.runs.length - 1];
-    var cls = classifyCell((matrix.cells[toolId] || {})[latestRun]);
-    if (filter === "error") return cls === "error";
-    if (filter === "failure") return cls === "fail";
-    return cls === "error" || cls === "fail" || cls === "mixed"; // "either"
+    var toolCells = matrix.cells[toolId] || {};
+    var classes = anchorRuns.map(function (runId) { return classifyCell(toolCells[runId]); });
+    if (filter === "changed") {
+      return classes.some(function (cls) { return cls !== classes[0]; });
+    }
+    return classes.some(function (cls) {
+      return cls === "error" || cls === "fail" || cls === "mixed";
+    });
   }
 
   // Per-run counts across ALL tools, not just the currently filtered rows
@@ -991,6 +1010,8 @@
     var newerPageBtn = document.getElementById("gx-raster-newer-page");
     var latestBtn = document.getElementById("gx-raster-latest");
     var scrubber = document.getElementById("gx-raster-scrub");
+    var compareBtn = document.getElementById("gx-raster-compare");
+    var filterChangedBtn = document.getElementById("gx-raster-filter-changed");
     var windowLabel = document.getElementById("gx-raster-window");
     var backdrop = document.getElementById("gx-inspector-backdrop");
     var inspector = document.getElementById("gx-inspector");
@@ -1003,8 +1024,6 @@
     var searchInput = document.getElementById("gx-raster-search");
     var densityComfortableBtn = document.getElementById("gx-density-comfortable");
     var densityCompactBtn = document.getElementById("gx-density-compact");
-    var filterErrorBtn = document.getElementById("gx-raster-filter-error");
-    var filterFailureBtn = document.getElementById("gx-raster-filter-failure");
     var filterBothBtn = document.getElementById("gx-raster-filter-both");
     var untestedBtn = document.getElementById("gx-raster-untested");
 
@@ -1025,7 +1044,14 @@
     // view is open - drives the highlight ring and hash routing.
     var inspectorState = null;
     var density = "readable"; // "readable" | "overview" - toggled by the density buttons
-    var toolFilter = "all"; // "all" | "error" | "failure" | "both" - toggled by the Errors/Failures/Errors or Failures pill
+    var toolFilter = "all"; // "all" | "both" | "changed" - toggled by the Show pills
+    // Run checkboxes, shown while the pointer is over the grid and kept once
+    // any run is checked. Two or more checked runs (kept in run order) anchor
+    // the Show filters and enable Compare, which shows only those runs.
+    var checkedRuns = [];
+    var compareMode = false;
+    var pointerOverGrid = false;
+    var MIN_COMPARED_RUNS = 2;
     var showUntested = false; // whether rows with no cells in the visible run window are drawn
     var searchQuery = ""; // lowercased free text - rows whose shortName doesn't contain it are hidden, combines with toolFilter
     var visibleTools = tools; // recomputed at the top of every draw() - the filtered row set
@@ -1054,8 +1080,55 @@
       windowStart = Math.max(0, Math.min(windowStart, runs.length - nCols));
     }
 
+    function canCompare() {
+      return checkedRuns.length >= MIN_COMPARED_RUNS;
+    }
+
+    function showingComparedOnly() {
+      return compareMode && canCompare();
+    }
+
     function currentRunIds() {
+      if (showingComparedOnly()) return checkedRuns.slice(0, nCols);
       return runs.slice(windowStart, windowStart + nCols);
+    }
+
+    function filterAnchorRuns() {
+      return canCompare() ? checkedRuns : [runs[runs.length - 1]];
+    }
+
+    function checkboxesShown() {
+      return checkedRuns.length > 0 || pointerOverGrid || focusSource === "keyboard";
+    }
+
+    // Checking the first run also checks the newest, so one click sets up
+    // "that run against now". Dropping below two checked runs leaves
+    // Compare and clears Changed, which both need two.
+    function clearCheckedRuns() {
+      checkedRuns = [];
+      compareMode = false;
+      if (toolFilter === "changed") toolFilter = "all";
+      syncFilterButtons();
+      tooltip.hidden = true;
+      draw();
+    }
+
+    function toggleCheckedRun(runId) {
+      var at = checkedRuns.indexOf(runId);
+      if (at >= 0) {
+        checkedRuns.splice(at, 1);
+      } else {
+        var newest = runs[runs.length - 1];
+        if (!checkedRuns.length && runId !== newest) checkedRuns.push(newest);
+        checkedRuns.push(runId);
+        checkedRuns.sort(function (a, b) { return runs.indexOf(a) - runs.indexOf(b); });
+      }
+      if (!canCompare()) {
+        compareMode = false;
+        if (toolFilter === "changed") toolFilter = "all";
+      }
+      syncFilterButtons();
+      draw();
     }
 
     // Cheap ellipsis measured at bold weight (700) so bolding a tool name
@@ -1086,11 +1159,17 @@
     }
 
     function draw() {
-      nCols = computeCols();
-      clampWindow();
+      CELL_W = showingComparedOnly() ? COMPARE_CELL_W : NORMAL_CELL_W;
+      if (showingComparedOnly()) {
+        nCols = Math.max(1, Math.min(checkedRuns.length, computeCols()));
+      } else {
+        nCols = computeCols();
+        clampWindow();
+      }
       var visibleRuns = currentRunIds();
+      var anchorRuns = filterAnchorRuns();
       var matchingTools = tools
-        .filter(function (toolId) { return toolFilter === "all" || toolMatchesFilter(toolId, toolFilter, matrix); })
+        .filter(function (toolId) { return toolFilter === "all" || toolMatchesFilter(toolId, toolFilter, matrix, anchorRuns); })
         .filter(function (toolId) { return !searchQuery || shortName(toolId).toLowerCase().indexOf(searchQuery) >= 0; });
       var testedTools = matchingTools.filter(function (toolId) {
         var toolCells = matrix.cells[toolId] || {};
@@ -1133,7 +1212,7 @@
       // including the first and last visible run.
       var maxLabelsByWidth = Math.max(1, Math.floor((nCols * CELL_W) / 40));
       var labelCount = Math.max(1, Math.min(MAX_DATE_LABELS, maxLabelsByWidth));
-      var labelStep = Math.max(1, Math.ceil(visibleRuns.length / labelCount));
+      var labelStep = showingComparedOnly() ? 1 : Math.max(1, Math.ceil(visibleRuns.length / labelCount));
 
       lastHeaderCtx = {
         widthCss: widthCss,
@@ -1191,6 +1270,14 @@
         });
       });
 
+      if (!showingComparedOnly()) {
+        ctx.fillStyle = CHECKED_TINT;
+        visibleRuns.forEach(function (runId, col) {
+          if (checkedRuns.indexOf(runId) < 0) return;
+          ctx.fillRect(LABEL_WIDTH + col * CELL_W, TOP_MARGIN_H, CELL_W - CELL_GAP, visibleTools.length * CELL_H);
+        });
+      }
+
       // Divider between the grid and the recurrence margin - without it,
       // an adjacent same-colored segment reads as an extra run column.
       ctx.strokeStyle = "rgba(37, 83, 123, 0.3)";
@@ -1247,12 +1334,29 @@
 
       var firstRun = manifestByRun[visibleRuns[0]];
       var lastRun = manifestByRun[visibleRuns[visibleRuns.length - 1]];
-      windowLabel.textContent =
-        "Runs " + (windowStart + 1) + "–" + (windowStart + nCols) + " of " + runs.length +
-        (firstRun && lastRun ? " · " + fmtShort(firstRun.timestamp) + " → " + fmtShort(lastRun.timestamp) : "");
+      var dateRange = firstRun && lastRun ? fmtShort(firstRun.timestamp) + " → " + fmtShort(lastRun.timestamp) : "";
+      if (showingComparedOnly()) {
+        windowLabel.textContent = "Comparing " + checkedRuns.length + " checked runs" +
+          (checkedRuns.length > nCols ? " (" + nCols + " fit)" : "");
+      } else {
+        windowLabel.textContent =
+          "Runs " + (windowStart + 1) + "–" + (windowStart + nCols) + " of " + runs.length +
+          (dateRange ? " · " + dateRange : "");
+      }
       windowLabel.title = firstRun && lastRun ? fmtDate(firstRun.timestamp) + " → " + fmtDate(lastRun.timestamp) : "";
-      var atOldest = windowStart <= 0;
-      var atLatest = windowStart + nCols >= runs.length;
+      compareBtn.disabled = !canCompare();
+      compareBtn.classList.toggle("is-active", showingComparedOnly());
+      compareBtn.setAttribute("aria-pressed", String(showingComparedOnly()));
+      compareBtn.title = canCompare()
+        ? (showingComparedOnly() ? "Back to all runs" : "Show only the checked runs, side by side")
+        : "Check runs above the grid to compare them";
+      filterChangedBtn.disabled = !canCompare();
+      filterChangedBtn.title = canCompare()
+        ? "Tools whose result differs between the checked runs, including tools with no result in some of them"
+        : "Check runs above the grid to see what changed between them";
+      var navFrozen = showingComparedOnly();
+      var atOldest = navFrozen || windowStart <= 0;
+      var atLatest = navFrozen || windowStart + nCols >= runs.length;
       olderBtn.disabled = olderPageBtn.disabled = atOldest;
       newerBtn.disabled = newerPageBtn.disabled = atLatest;
       latestBtn.classList.toggle("is-at-latest", atLatest);
@@ -1264,7 +1368,7 @@
       newerPageBtn.setAttribute("aria-label", newerPageBtn.title);
       scrubber.max = String(Math.max(0, runs.length - nCols));
       scrubber.value = String(windowStart);
-      scrubber.disabled = runs.length <= nCols;
+      scrubber.disabled = navFrozen || runs.length <= nCols;
 
       drawOverlay(widthCss, gridRight);
     }
@@ -1282,7 +1386,15 @@
       var stripTop = barsTop + BAR_MAX_H + BAR_GAP;
 
       ctx.fillStyle = "#ffffff";
-      ctx.fillRect(0, offsetY, c.widthCss, TOP_MARGIN_H);
+      ctx.fillRect(0, 0, c.widthCss, TOP_MARGIN_H);
+      if (!showingComparedOnly()) {
+        ctx.fillStyle = CHECKED_TINT;
+        c.visibleRuns.forEach(function (runId, col) {
+          if (checkedRuns.indexOf(runId) >= 0) ctx.fillRect(LABEL_WIDTH + col * CELL_W, 0, CELL_W - CELL_GAP, TOP_MARGIN_H);
+        });
+      }
+      if (checkboxesShown()) paintRunCheckboxes(c.visibleRuns);
+      if (checkedRuns.length) paintClearChecks(c.gridRight);
 
       c.visibleRuns.forEach(function (runId, col) {
         var x = LABEL_WIDTH + col * CELL_W;
@@ -1339,8 +1451,8 @@
       ctx.strokeStyle = "rgba(37, 83, 123, 0.2)";
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(0, offsetY + TOP_MARGIN_H - 0.5);
-      ctx.lineTo(c.widthCss, offsetY + TOP_MARGIN_H - 0.5);
+      ctx.moveTo(0, TOP_MARGIN_H - 0.5);
+      ctx.lineTo(c.widthCss, TOP_MARGIN_H - 0.5);
       ctx.stroke();
 
       // Divider through the header's own height, mirroring the rows'
@@ -1349,8 +1461,8 @@
       ctx.strokeStyle = "rgba(37, 83, 123, 0.3)";
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(c.gridRight + 0.5, offsetY);
-      ctx.lineTo(c.gridRight + 0.5, offsetY + TOP_MARGIN_H);
+      ctx.moveTo(c.gridRight + 0.5, 0);
+      ctx.lineTo(c.gridRight + 0.5, TOP_MARGIN_H);
       ctx.stroke();
 
       // Emphasized run date for the hovered/focused/selected column, next
@@ -1369,6 +1481,43 @@
         ctx.textBaseline = "top";
         ctx.fillText(hLabel, hx, offsetY + 1);
       }
+    }
+
+    // "Clear" sits in the checkbox row, above the History column.
+    function paintClearChecks(gridRight) {
+      ctx.save();
+      ctx.font = "10px 'Atkinson Hyperlegible', sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "#25537b";
+      var centerX = gridRight + RIGHT_MARGIN_W / 2;
+      var centerY = CHECK_ROW_TOP + CHECK_ROW_H / 2;
+      ctx.fillText("Clear all", centerX, centerY);
+      var halfWidth = ctx.measureText("Clear all").width / 2;
+      ctx.fillRect(centerX - halfWidth, centerY + 6, halfWidth * 2, 1);
+      ctx.restore();
+    }
+
+    function paintRunCheckboxes(visibleRuns) {
+      var boxTop = CHECK_ROW_TOP + (CHECK_ROW_H - CHECK_BOX) / 2;
+      visibleRuns.forEach(function (runId, col) {
+        var boxLeft = LABEL_WIDTH + col * CELL_W + (CELL_W - CELL_GAP - CHECK_BOX) / 2;
+        var checked = checkedRuns.indexOf(runId) >= 0;
+        ctx.fillStyle = checked ? "#25537b" : "#ffffff";
+        ctx.fillRect(boxLeft, boxTop, CHECK_BOX, CHECK_BOX);
+        ctx.strokeStyle = checked ? "#25537b" : "rgba(37, 83, 123, 0.5)";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(boxLeft + 0.5, boxTop + 0.5, CHECK_BOX - 1, CHECK_BOX - 1);
+        if (checked) {
+          ctx.strokeStyle = "#ffffff";
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(boxLeft + 2, boxTop + CHECK_BOX / 2);
+          ctx.lineTo(boxLeft + CHECK_BOX * 0.42, boxTop + CHECK_BOX - 2.5);
+          ctx.lineTo(boxLeft + CHECK_BOX - 2, boxTop + 2);
+          ctx.stroke();
+        }
+      });
     }
 
     // Cheap, mouse/keyboard-driven crosshair on a separate canvas layered
@@ -1460,9 +1609,12 @@
       var gridRight = LABEL_WIDTH + nCols * CELL_W;
 
       if (y < TOP_MARGIN_H) {
+        var inCheckRow = y >= CHECK_ROW_TOP - CHECK_GAP / 2;
+        if (inCheckRow && checkedRuns.length && x >= gridRight && x < gridRight + RIGHT_MARGIN_W) return { type: "clear" };
         if (x < LABEL_WIDTH || x >= gridRight) return null;
         var col = Math.floor((x - LABEL_WIDTH) / CELL_W);
         if (col < 0 || col >= visibleRuns.length) return null;
+        if (inCheckRow) return { type: "check", runId: visibleRuns[col] };
         return { type: "run", runId: visibleRuns[col] };
       }
 
@@ -1480,8 +1632,13 @@
       return { type: "cell", toolId: visibleTools[row], runId: visibleRuns[gridCol] };
     }
 
+    canvas.addEventListener("mouseenter", function () {
+      pointerOverGrid = true;
+      repaintHeader();
+    });
     canvas.addEventListener("mousemove", function (evt) {
       var hit = hitTest(evt.clientX, evt.clientY);
+      canvas.style.cursor = hit && (hit.type === "check" || hit.type === "clear") ? "pointer" : "";
       if (!hit) {
         tooltip.hidden = true;
         if (focusSource === "mouse") {
@@ -1494,14 +1651,20 @@
       }
       var visibleRuns = currentRunIds();
       var newRow = hit.type === "cell" || hit.type === "tool" ? visibleTools.indexOf(hit.toolId) : null;
-      var newCol = hit.type === "cell" || hit.type === "run" ? visibleRuns.indexOf(hit.runId) : null;
+      var newCol = hit.type === "cell" || hit.type === "run" || hit.type === "check" ? visibleRuns.indexOf(hit.runId) : null;
       if (newRow !== hoveredRow || newCol !== hoveredCol || focusSource !== "mouse") {
         hoveredRow = newRow;
         hoveredCol = newCol;
         focusSource = "mouse";
         refreshCrosshair();
       }
-      if (hit.type === "cell") {
+      if (hit.type === "clear") {
+        tooltip.textContent = "Uncheck all " + checkedRuns.length + " runs";
+      } else if (hit.type === "check") {
+        var hitRun = manifestByRun[hit.runId] || {};
+        tooltip.textContent = (checkedRuns.indexOf(hit.runId) >= 0 ? "Uncheck " : "Check ") +
+          fmtShort(hitRun.timestamp) + (checkedRuns.length ? "" : " to compare it with the newest run");
+      } else if (hit.type === "cell") {
         var cell = (matrix.cells[hit.toolId] || {})[hit.runId];
         tooltip.textContent = cellTooltip(hit.toolId, hit.runId, cell, manifestByRun);
       } else if (hit.type === "run") {
@@ -1520,6 +1683,8 @@
       tooltip.style.top = top + "px";
     });
     canvas.addEventListener("mouseleave", function () {
+      pointerOverGrid = false;
+      repaintHeader();
       tooltip.hidden = true;
       if (focusSource === "mouse") {
         hoveredRow = null;
@@ -1531,7 +1696,9 @@
     canvas.addEventListener("click", function (evt) {
       var hit = hitTest(evt.clientX, evt.clientY);
       if (!hit) return;
-      if (hit.type === "cell") openCellInspector(hit.toolId, hit.runId);
+      if (hit.type === "clear") clearCheckedRuns();
+      else if (hit.type === "check") toggleCheckedRun(hit.runId);
+      else if (hit.type === "cell") openCellInspector(hit.toolId, hit.runId);
       else if (hit.type === "run") openRunInspector(hit.runId);
       else openToolInspector(hit.toolId);
     });
@@ -1574,6 +1741,9 @@
         } else if (rowViewportBottom > window.innerHeight) {
           window.scrollBy(0, rowViewportBottom - window.innerHeight);
         }
+      } else if ((key === "x" || key === "X") && hoveredCol !== null && visibleRuns[hoveredCol]) {
+        evt.preventDefault();
+        toggleCheckedRun(visibleRuns[hoveredCol]);
       } else if ((key === "Enter" || key === " ") && focusSource === "keyboard" && hoveredRow !== null) {
         evt.preventDefault();
         if (hoveredCol !== null && visibleRuns[hoveredCol]) {
@@ -2151,16 +2321,23 @@
     // Clicking the active pill again clears back to "all" - clicking a
     // different one switches directly, same toggle-vs-switch behavior as
     // the legend isolate on deploy-stages.html.
+    function syncFilterButtons() {
+      filterBothBtn.classList.toggle("is-active", toolFilter === "both");
+      filterChangedBtn.classList.toggle("is-active", toolFilter === "changed");
+    }
     function setToolFilter(next) {
       toolFilter = toolFilter === next ? "all" : next;
-      filterErrorBtn.classList.toggle("is-active", toolFilter === "error");
-      filterFailureBtn.classList.toggle("is-active", toolFilter === "failure");
-      filterBothBtn.classList.toggle("is-active", toolFilter === "both");
+      syncFilterButtons();
       draw();
     }
-    filterErrorBtn.addEventListener("click", function () { setToolFilter("error"); });
-    filterFailureBtn.addEventListener("click", function () { setToolFilter("failure"); });
     filterBothBtn.addEventListener("click", function () { setToolFilter("both"); });
+    filterChangedBtn.addEventListener("click", function () { setToolFilter("changed"); });
+
+    compareBtn.addEventListener("click", function () {
+      compareMode = !compareMode;
+      hoveredCol = null;
+      draw();
+    });
 
     draw();
     openFromHash();
