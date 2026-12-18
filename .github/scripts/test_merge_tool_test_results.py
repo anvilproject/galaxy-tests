@@ -69,6 +69,23 @@ class MergeTest(unittest.TestCase):
         self.assertEqual(report["results"]["failures"], 1)
         self.assertNotIn("infrastructure_error", report["tests"][0]["data"])
 
+    def test_budget_stops_are_named_apart_from_tool_timeouts(self):
+        (self.by_tool / "1.json").write_text(json.dumps({"tests": [passed("cat1", "1.0.0")]}))
+        (self.by_tool / "1.exit").write_text("0\n")
+        (self.by_tool / "2.exit").write_text("124 budget\n")
+        (self.by_tool / "3.exit").write_text("not-started\n")
+        (self.by_tool / "4.exit").write_text("124\n")
+        (self.by_tool / "5.exit").write_text("137 budget\n")
+        code, report = self.run_merge(["cat1", FASTQC, "Grep1", "Cut1", "Paste1"])
+        self.assertEqual(code, 0)
+        problems = {t["data"]["tool_id"]: t["data"]["execution_problem"] for t in report["tests"]
+                    if t["data"].get("infrastructure_error")}
+        self.assertIn("stopped at the run's time budget",
+                      problems["toolshed.g2.bx.psu.edu/repos/devteam/fastqc/fastqc"])
+        self.assertIn("not started, the run's time budget ran out", problems["Grep1"])
+        self.assertIn("galaxy-tool-test timed out", problems["Cut1"])
+        self.assertIn("stopped at the run's time budget", problems["Paste1"])
+
 
 if __name__ == "__main__":
     unittest.main()

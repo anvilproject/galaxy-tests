@@ -94,8 +94,12 @@ To test another hosted Galaxy (one someone else runs), write
 hyphens, matching the file name), `galaxy_url`, `api_key_secret` (the name of a
 repository secret holding a bot account's API key), `tool_list`, and
 `test_client_ref` (that server's Galaxy release branch), plus the tool
-list. Then run `hosted-tool-tests.yaml` with the instance name. Its
-results stay in the workflow artifact unless publishing is turned on.
+list. Optional time limits: `test_wait_seconds` (one test's jobs,
+queueing included; default 900), `tool_timeout_seconds` (all of one
+tool's tests; 0 is none; default 3600) and `test_budget_seconds` (the
+whole list; tools not done by then become errors; default none). Then
+run `hosted-tool-tests.yaml` with the instance name. Its results stay
+in the workflow artifact unless publishing is turned on.
 Publishing to the dashboards also needs the instance's `label`,
 `dashboards` and `brief_context`, an entry in `docs/_data/instances.json`
 (a test checks the two match), and a 90-day lifecycle rule for

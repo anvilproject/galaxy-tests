@@ -988,13 +988,17 @@ jobs:
               | tee logs/pinned-list-preflight.txt || true
           fi
           echo "list=$LIST" >> "$GITHUB_OUTPUT"
-          echo "test-client-ref=${TEST_CLIENT_REF:-$(yq '.test_client_ref' instances/anvil.yml)}" >> "$GITHUB_OUTPUT"
+          {
+            echo "test-client-ref=${TEST_CLIENT_REF:-$(yq '.test_client_ref' instances/anvil.yml)}"
+            echo "test-wait-seconds=$(yq '.test_wait_seconds // 900' instances/anvil.yml)"
+            echo "tool-timeout-seconds=$(yq '.tool_timeout_seconds // 0' instances/anvil.yml)"
+            echo "test-budget-seconds=$(yq '.test_budget_seconds // 0' instances/anvil.yml)"
+          } | tee -a "$GITHUB_OUTPUT"
 
       # As admin, so the client can ask for test inputs by server path
-      # (--force_path_paste). No per-tool ceiling: the VM is this run's
-      # alone, so a slow tool delays nothing else, and the job's own timeout
-      # bounds the whole. continue-on-error so a failed run still gets its
-      # report, logs and upload.
+      # (--force_path_paste). Time limits are in instances/anvil.yml.
+      # continue-on-error so a failed run still gets its report, logs and
+      # upload.
       - name: Run tool tests
         if: ${{ inputs.run-tests }}
         continue-on-error: true
@@ -1007,7 +1011,9 @@ jobs:
           parallel-tools: ${{ inputs.parallel-tests }}
           parallel-tests-per-tool: '4'
           admin: 'true'
-          tool-timeout-seconds: '0'
+          tool-timeout-seconds: ${{ steps.select.outputs.tool-timeout-seconds }}
+          test-wait-seconds: ${{ steps.select.outputs.test-wait-seconds }}
+          test-budget-seconds: ${{ steps.select.outputs.test-budget-seconds }}
           test-client-ref: ${{ steps.select.outputs.test-client-ref }}
 
       # galaxy-tool-test snapshots each job's full details (job_metrics

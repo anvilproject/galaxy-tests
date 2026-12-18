@@ -87,6 +87,9 @@ jobs:
             PURGE="$(yq '.purge_histories' "$CONFIG")"
             echo "purge-histories=$([ "$PURGE" = null ] && echo true || echo "$PURGE")"
             echo "test-client-ref=$(yq '.test_client_ref' "$CONFIG")"
+            echo "test-wait-seconds=$(yq '.test_wait_seconds // 900' "$CONFIG")"
+            echo "tool-timeout-seconds=$(yq '.tool_timeout_seconds // 3600' "$CONFIG")"
+            echo "test-budget-seconds=$(yq '.test_budget_seconds // 0' "$CONFIG")"
           } | tee -a "$GITHUB_OUTPUT"
 
       - name: Set up Python
@@ -105,6 +108,9 @@ jobs:
           parallel-tests-per-tool: ${{ steps.config.outputs.parallel-tests-per-tool }}
           purge-histories: ${{ steps.config.outputs.purge-histories }}
           test-client-ref: ${{ steps.config.outputs.test-client-ref }}
+          test-wait-seconds: ${{ steps.config.outputs.test-wait-seconds }}
+          tool-timeout-seconds: ${{ steps.config.outputs.tool-timeout-seconds }}
+          test-budget-seconds: ${{ steps.config.outputs.test-budget-seconds }}
 
       # The report generators expect a repo layout; build one holding just
       # this run, under reports/<instance>/.

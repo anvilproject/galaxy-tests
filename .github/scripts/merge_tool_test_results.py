@@ -4,7 +4,9 @@
 Usage: merge_tool_test_results.py TOOL_IDS BY_TOOL_DIR OUTPUT
 
 TOOL_IDS lists the requested tool ids, one per line; line n's results are
-BY_TOOL_DIR/n.json and the client's exit status BY_TOOL_DIR/n.exit. A tool
+BY_TOOL_DIR/n.json and the client's exit status BY_TOOL_DIR/n.exit: a
+number, followed by "budget" when the run's time budget set the limit, or
+"not-started" when the budget ran out first. A tool
 with no readable test results gets one synthetic error test, so a pin that
 produced nothing shows up in the report instead of silently vanishing.
 
@@ -16,7 +18,8 @@ import json
 import sys
 from pathlib import Path
 
-TIMEOUT_EXIT = 124
+# GNU timeout: 124 after its signal, 137 when it had to escalate to SIGKILL.
+TIMEOUT_EXITS = (124, 137)
 
 
 def split_tool_id(pin: str) -> tuple[str, str]:
@@ -41,11 +44,17 @@ def read_tests(path: Path) -> tuple[list, str]:
 
 def describe_exit(path: Path) -> str:
     try:
-        code = int(path.read_text().strip())
-    except (OSError, ValueError):
+        words = path.read_text().split()
+    except OSError:
         return "exit status unknown"
-    if code == TIMEOUT_EXIT:
-        return "timed out"
+    if words == ["not-started"]:
+        return "not started, the run's time budget ran out"
+    try:
+        code = int(words[0])
+    except (IndexError, ValueError):
+        return "exit status unknown"
+    if code in TIMEOUT_EXITS:
+        return "stopped at the run's time budget" if words[1:] == ["budget"] else "timed out"
     return f"exited {code}"
 
 

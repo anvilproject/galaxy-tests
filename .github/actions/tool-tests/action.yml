@@ -38,6 +38,12 @@ inputs:
   tool-timeout-seconds:
     description: Wall-clock ceiling for all of one tool's tests; 0 for none
     default: '3600'
+  test-wait-seconds:
+    description: How long one test's jobs may take, queueing included, before the test fails
+    default: '900'
+  test-budget-seconds:
+    description: Time for the whole list from the first test; tools not done by then become errors. 0 for none
+    default: '0'
   test-client-ref:
     description: Galaxy branch, tag or commit to install galaxy-tool-test from (the instance's test_client_ref)
     required: true
@@ -141,8 +147,10 @@ runs:
         PARALLEL_TESTS_PER_TOOL: ${{ inputs.parallel-tests-per-tool }}
         ADMIN: ${{ inputs.admin }}
         TOOL_TIMEOUT: ${{ inputs.tool-timeout-seconds }}
-        # Per-test ceiling, as on AnVIL (tools-iuc CI's test_timeout).
-        GALAXY_TEST_DEFAULT_WAIT: '900'
+        TEST_BUDGET: ${{ inputs.test-budget-seconds }}
+        # The client's per-test wait (its own default is 24 h). A tool's
+        # own <test maxseconds> still overrides it.
+        GALAXY_TEST_DEFAULT_WAIT: ${{ inputs.test-wait-seconds }}
       run: |
         mkdir -p results/by-tool logs
         awk '!/^[[:space:]]*(#|$)/' "$TOOL_LIST_FILE" > logs/sampled-tool-ids.txt
@@ -155,17 +163,37 @@ runs:
         if [ "$ADMIN" = "true" ]; then
           EXTRA_ARGS+=(-a "$KEY" --force_path_paste)
         fi
-        TIME_LIMIT=()
-        if [ "$TOOL_TIMEOUT" != "0" ]; then
-          TIME_LIMIT=(timeout "$TOOL_TIMEOUT")
+        DEADLINE=0
+        if [ "$TEST_BUDGET" != "0" ]; then
+          DEADLINE=$(( $(date +%s) + TEST_BUDGET ))
         fi
 
         # One results file and history per tool, keyed by line number:
         # concurrent tools sharing either would race. `read` rather than
         # xargs because some tool ids contain spaces.
+        #
+        # The budget keeps the job inside its own time limit, which would
+        # otherwise kill it before the merge and lose every result: a tool
+        # is stopped at the deadline, one with under 5 minutes left is not
+        # started, and the .exit file says which, for the merge to report.
         run_one() {
-          local idx="$1" tool_id="$2" status=0
-          "${TIME_LIMIT[@]}" galaxy-tool-test \
+          local idx="$1" tool_id="$2" status=0 limit="$TOOL_TIMEOUT" cause=""
+          if [ "$DEADLINE" != "0" ]; then
+            local remaining=$(( DEADLINE - $(date +%s) ))
+            if [ "$remaining" -lt 300 ]; then
+              echo "not-started" > "results/by-tool/$idx.exit"
+              return
+            fi
+            if [ "$limit" = "0" ] || [ "$remaining" -lt "$limit" ]; then
+              limit="$remaining"
+              cause=" budget"
+            fi
+          fi
+          local time_limit=()
+          if [ "$limit" != "0" ]; then
+            time_limit=(timeout -k 60 "$limit")
+          fi
+          "${time_limit[@]}" galaxy-tool-test \
             -u "$GALAXY_URL" -k "$KEY" \
             --parallel-tests "$PARALLEL_TESTS_PER_TOOL" \
             --download-attempts 3 \
@@ -175,14 +203,14 @@ runs:
             --history-name "$HISTORY_PREFIX-$idx" \
             --no-history-cleanup \
             --verbose || status=$?
-          echo "$status" > "results/by-tool/$idx.exit"
+          echo "$status$cause" > "results/by-tool/$idx.exit"
         }
         idx=0
         while IFS= read -r tool_id; do
           idx=$((idx + 1))
           run_one "$idx" "$tool_id" &
           while [ "$(jobs -r -p | wc -l)" -ge "$PARALLEL_TOOLS" ]; do
-            wait -n
+            wait -n || true
           done
         done < logs/sampled-tool-ids.txt
         wait
@@ -200,8 +228,11 @@ runs:
           --test_output results/results.html \
           --test_output_xunit results/results.xunit
 
+    # Runs before the caller's upload, so it must neither fail the job nor
+    # outlast the margin the test budget leaves: capped at 15 minutes.
     - name: Purge this run's histories
       if: ${{ always() && inputs.purge-histories == 'true' }}
+      continue-on-error: true
       shell: bash
       env:
         GALAXY_URL: ${{ inputs.galaxy-url }}
@@ -212,7 +243,7 @@ runs:
           echo "No history snapshot - purging nothing"
           exit 0
         fi
-        python - "$RUNNER_TEMP/histories-before.json" <<'PY'
+        if ! timeout -k 30 900 python - "$RUNNER_TEMP/histories-before.json" <<'PY'
         import json, os, sys
         from bioblend.galaxy import GalaxyInstance
         gi = GalaxyInstance(os.environ["GALAXY_URL"], key=os.environ["KEY"])
@@ -229,3 +260,6 @@ runs:
                 print(f"::warning::Could not purge {history['name']}: {error}")
         print(f"Purged {len(ours) - failed} of {len(ours)} histories named {prefix}*")
         PY
+        then
+          echo "::warning::Purge did not finish; leftover histories are named $HISTORY_PREFIX-*"
+        fi

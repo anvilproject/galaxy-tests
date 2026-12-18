@@ -24,3 +24,10 @@ version_source: bucket
 # Reorder the list Batch-routed tools first after a bump
 # (anvil_sort_scheduled_tool_ids.py, from AnVIL's TPV rules).
 sort_by_tpv: true
+# How long one test's jobs may take, queueing included (tools-iuc CI's
+# test_timeout). At 600, slow tools failed for being slow: repeatmodeler
+# test 0 needs ~930 s.
+test_wait_seconds: 900
+# Ceiling for all of one tool's tests; 0 is none. The VM is this run's
+# alone, so a slow tool delays nothing else; the job timeout bounds all.
+tool_timeout_seconds: 0

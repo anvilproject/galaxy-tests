@@ -66,6 +66,29 @@ class InstancesTest(unittest.TestCase):
                 self.assertTrue(config.get("test_client_ref"), path.name)
                 self.assertRegex(config["name"], r"^[a-z0-9][a-z0-9-]*$", path.name)
 
+    def test_time_limits_are_whole_seconds(self):
+        for path in (REPO / "instances").glob("*.yml"):
+            config = yaml.safe_load(path.read_text())
+            # bool is an int in Python; `true` here would reach `timeout` as "true".
+            for key, lowest in (("test_wait_seconds", 1), ("tool_timeout_seconds", 0),
+                                ("test_budget_seconds", 0)):
+                if key in config:
+                    value = config[key]
+                    self.assertIs(type(value), int, f"{path.name} {key}")
+                    self.assertGreaterEqual(value, lowest, f"{path.name} {key}")
+            # The action starts no tool with under 300 s of budget left.
+            if config.get("test_budget_seconds"):
+                self.assertGreater(config["test_budget_seconds"], 300, path.name)
+
+    def test_hosted_budget_leaves_time_to_merge_and_upload(self):
+        hosted = yaml.safe_load((REPO / ".github/workflows/_hosted-tool-tests.yaml").read_text())
+        job_minutes = hosted["jobs"]["test"]["timeout-minutes"]
+        for path in (REPO / "instances").glob("*.yml"):
+            config = yaml.safe_load(path.read_text())
+            if config.get("galaxy_url") and config.get("test_budget_seconds"):
+                # Setup, purge and upload took ~7 minutes on CFDE (2026-12-17).
+                self.assertLessEqual(config["test_budget_seconds"], (job_minutes - 15) * 60, path.name)
+
 
 if __name__ == "__main__":
     unittest.main()

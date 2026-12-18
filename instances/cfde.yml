@@ -26,6 +26,19 @@ version_source: live
 parallel_tools: 8
 parallel_tests_per_tool: 2
 purge_histories: true
+# How long one test's jobs may take, queueing included. On this shared
+# server queueing counts: 32 tests hit 900 s on 2026-12-17 against 22 on
+# 12-11. Doubled from 900 on 12-17; if all 32 used it, that adds ~30 min.
+test_wait_seconds: 1800
+# Ceiling for all of one tool's tests; 0 is none. A tool stopped by it
+# loses all its results, even finished tests (six did at 3600 s on
+# 12-17), so the budget below bounds the run instead.
+tool_timeout_seconds: 0
+# 330 minutes for the whole list. Setup, purge and upload add ~7 more
+# (12-17), so the job ends before its 355-minute limit, which would
+# otherwise kill it before results are merged. Tools still running at
+# the deadline, or not reached, become error rows.
+test_budget_seconds: 19800
 # Galaxy ref the galaxy-tool-test client is installed from
 # (install_tool_test_client.sh). The server runs 26.1, but release_26.1's
 # client lacks the test-data version encoding fix (galaxy#24947) and the
