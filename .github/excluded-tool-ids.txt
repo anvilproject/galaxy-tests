@@ -476,6 +476,30 @@ zebrafishmine
 /repos/ebi-gxa/sceasy_convert/
 
 
+# --- Upstream fix stalled (added 2026-12-18) ---------------------------
+# These ten q2galaxy action tools fail every run, on AnVIL and CFDE alike:
+# q2galaxy passes Galaxy's internal __job_resource parameter to QIIME as an
+# action argument, and QIIME raises KeyError. The fix,
+# https://github.com/qiime2/q2galaxy/pull/73, has had no maintainer response
+# since it was opened (check-ins 2026-11-05 and 2026-12-14), and q2galaxy was
+# dropped from the QIIME 2 distribution in 2026.4.
+#
+# This is an exception to the bar above: the failure is fixable upstream. It
+# is excluded because the fix has no path to delivery, so the red cells carry
+# no new information. Revisit if q2galaxy#73 is merged and released and the
+# cloud toolset picks up the rebuilt wrappers; then re-pin these tools.
+/repos/q2d2/qiime2__deblur__denoise_16s/
+/repos/q2d2/qiime2__demux__summarize/
+/repos/q2d2/qiime2__diversity_lib__beta_phylogenetic_passthrough/
+/repos/q2d2/qiime2__diversity_lib__faith_pd/
+/repos/q2d2/qiime2__diversity_lib__shannon_entropy/
+/repos/q2d2/qiime2__diversity_lib__weighted_unifrac/
+/repos/q2d2/qiime2__feature_table__merge_taxa/
+/repos/q2d2/qiime2__stats__plot_rainclouds/
+/repos/q2d2/qiime2__stats__wilcoxon_srt/
+/repos/q2d2/qiime2__taxa__collapse/
+
+
 # --- Deliberately NOT excluded (recorded so nobody adds them) ----------
 #
 # Extract genomic DNA 1
