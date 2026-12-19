@@ -41,6 +41,16 @@ data_manager
 # (2013), so there is nowhere to send a fix.
 # Revisit if a new revision with a real test is ever published.
 /repos/bgruening/unique/bg_uniq/
+#
+# dropletutils_read_10x's one test needs matrix.mtx, genes.tsv, barcodes.tsv
+# and raw_sce.rds, but the wrapper ships no test data: its upstream folder
+# (ebi-gene-expression-group/container-galaxy-sc-tertiary,
+# tools/tertiary-analysis/dropletutils/) has never had a test-data/, and
+# usegalaxy.org and usegalaxy.eu cannot serve the files either. Every run
+# errors with "Test input file (matrix.mtx) cannot be found" (2026-12-19).
+# DropletUtils stays covered through iuc/dropletutils, which is pinned instead.
+# Revisit if upstream adds the test data.
+/repos/ebi-gxa/dropletutils_read_10x/
 
 
 # --- Container cannot start here ---------------------------------------
