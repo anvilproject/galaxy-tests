@@ -311,17 +311,50 @@
     border-radius: 0;
     border-top: 2px dashed var(--galaxy-grey);
   }
+
+  /* Phones: beside the chart, the details panel left room for one bar. */
+  @media (max-width: 640px) {
+    .gx-summary {
+      gap: 0.75rem 1.5rem;
+    }
+    .gx-chart-row {
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+    .gx-chart-details {
+      flex: none;
+      min-height: 9rem;
+    }
+    .gx-chart-legend {
+      gap: 0.2rem 0.6rem;
+    }
+    /* Window label on its own line, the four paging buttons on the next. */
+    .gx-raster-controls {
+      gap: 0.5rem;
+    }
+    .gx-raster-controls > span[id$="-window"] {
+      order: -1;
+      flex: 1 1 100%;
+    }
+    .gx-raster-controls .gx-tool-search {
+      display: block;
+      flex: 1 1 100%;
+    }
+    .gx-raster-controls .gx-tool-search__input {
+      width: 100%;
+      box-sizing: border-box;
+      font-size: 1rem;
+    }
+  }
 </style>
 
 <script>
 (function () {
   "use strict";
 
-  var BAR_W = 32;
-  var BAR_GAP = 20;
-  var LEFT_MARGIN = 130; // wide enough for the bold "Median Xm Ys" y-axis label, not just the plain duration gridlines
+  // Bar geometry, reassigned by fitBarsToScreen() before every draw.
+  var BAR_W, BAR_GAP, LEFT_MARGIN, RIGHT_PAD;
   var BOTTOM_MARGIN = 55;
-  var RIGHT_PAD = 170; // room for the newest bar's "· −24s from previous" annotation to overhang
   var TOP_PAD = 34; // room for the per-bar total-duration label (+ delta line on the newest bar)
   var CHART_H = 320;
   var OTHER_LABEL = "Other tasks";
@@ -331,6 +364,25 @@
   var FASTER_COLOR = "#2f7a4f";
   var SLOWER_COLOR = "#b5502f";
   var OUTLINE_COLOR = "#ffd700"; // --galaxy-gold from docs/_layouts/default.html
+  // Same breakpoint as the stylesheet's phone layout, which moves the
+  // details panel under the chart.
+  var phoneQuery = window.matchMedia("(max-width: 640px)");
+
+  // Phones get narrower bars and margins so a window shows about six runs
+  // rather than one. The wide LEFT_MARGIN fits the bold "Median Xm Ys"
+  // axis label beside the "Duration" title; on phones the title is
+  // dropped instead. The wide RIGHT_PAD lets the newest bar's
+  // "· −24s from previous" overhang; on phones the delta goes above the
+  // bar instead.
+  function fitBarsToScreen() {
+    var phone = phoneQuery.matches;
+    BAR_W = phone ? 24 : 32;
+    BAR_GAP = phone ? 14 : 20;
+    LEFT_MARGIN = phone ? 96 : 130;
+    RIGHT_PAD = phone ? 28 : 170;
+    return phone;
+  }
+  fitBarsToScreen();
 
   // A qualitative palette wide enough for the usual set of recurring
   // tasks - brand tones alone (all blue/gold) don't distinguish this many
@@ -598,6 +650,7 @@
       ctx.stroke();
       ctx.fillText(fmtSeconds(val), LEFT_MARGIN - 8, y);
     }
+    if (phoneQuery.matches) return;
     ctx.save();
     ctx.translate(14, TOP_PAD + CHART_H / 2);
     ctx.rotate(-Math.PI / 2);
@@ -691,7 +744,15 @@
     if (run) {
       ctx.font = "10px 'Atkinson Hyperlegible', sans-serif";
       ctx.textBaseline = "bottom";
-      if (isNewest && prevRun) {
+      if (isNewest && prevRun && phoneQuery.matches) {
+        var phoneDelta = run.total_seconds - prevRun.total_seconds;
+        ctx.textAlign = "center";
+        ctx.fillStyle = AXIS_LABEL_COLOR;
+        fillTextOpaque(ctx, fmtSeconds(run.total_seconds), x + BAR_W / 2, cursorY - 4, 10);
+        ctx.fillStyle = phoneDelta <= 0 ? FASTER_COLOR : SLOWER_COLOR;
+        ctx.font = "11px 'Atkinson Hyperlegible', sans-serif";
+        fillTextOpaque(ctx, fmtDelta(phoneDelta), x + BAR_W / 2, cursorY - 17, 11);
+      } else if (isNewest && prevRun) {
         // Left-aligned from the bar's own edge rather than centered, and
         // on one line: this is the rightmost bar, so any overflow runs
         // into the empty right-margin space instead of the previous
@@ -955,6 +1016,7 @@
     }
 
     function draw() {
+      fitBarsToScreen();
       nBars = computeBars(container, runs.length);
       clampWindow();
       var vis = visibleRuns();
@@ -1133,6 +1195,7 @@
       emptyEl.hidden = true;
       container.hidden = false;
 
+      fitBarsToScreen();
       var nBars = currentDeployRuns.length;
       var entries = currentDeployRuns.map(function (dRun) { return runsById[dRun.run_id] || null; });
       var present = entries.filter(Boolean);
