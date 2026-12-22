@@ -252,6 +252,48 @@
     color: var(--galaxy-primary);
     font-weight: 500;
   }
+  /* Phones: controls stack one group per row, the slider takes the spare
+     width, and the legend wraps item by item instead of group by group. */
+  @media (max-width: 640px) {
+    .gx-legend2 {
+      gap: 0.5rem 1rem;
+      margin-bottom: 0.75rem;
+    }
+    .gx-legend2__group {
+      flex-wrap: wrap;
+      gap: 0.25rem 0.6rem;
+    }
+    .gx-legend2__item {
+      white-space: nowrap;
+    }
+    .gx-raster-controls--three-part {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 0.6rem;
+    }
+    .gx-raster-controls--three-part > * {
+      justify-self: stretch;
+    }
+    .gx-raster-controls--three-part > .gx-filter-toggle {
+      justify-self: start;
+      flex-wrap: wrap;
+    }
+    .gx-raster-nav {
+      display: flex;
+    }
+    .gx-raster-nav #gx-raster-scrub {
+      flex: 1 1 auto;
+      width: auto;
+      min-width: 0;
+    }
+    .gx-raster-controls .gx-tool-search__input {
+      width: 100%;
+      box-sizing: border-box;
+      font-size: 1rem; /* below 16px, iOS zooms the page on focus */
+    }
+    .gx-raster-controls .gx-tool-search {
+      display: block;
+    }
+  }
   .gx-raster-container {
     position: relative;
     overflow-x: hidden;
@@ -560,13 +602,38 @@
     letter-spacing: 0.02em;
     color: var(--galaxy-grey);
   }
+  /* Phones: the detail panel takes the whole width. After the panel's own
+     rules so these win. */
+  @media (max-width: 640px) {
+    .gx-inspector {
+      width: 100vw;
+      padding: 1rem;
+      box-sizing: border-box;
+    }
+    /* Tool ids are long unbroken paths. */
+    .gx-inspector__title {
+      overflow-wrap: anywhere;
+    }
+    .gx-version-row {
+      flex-wrap: wrap;
+      gap: 0.25rem 0.75rem;
+    }
+    .gx-version-row__version {
+      flex-basis: 100%;
+    }
+  }
 </style>
 
 <script>
 (function () {
   "use strict";
 
-  var LABEL_WIDTH = 180;
+  // Tool names and the History margin narrow on phones (fitMarginsToWidth),
+  // which otherwise leave room for a single run column.
+  var WIDE_LABEL_WIDTH = 180;
+  var NARROW_LABEL_WIDTH = 112;
+  var NARROW_CONTAINER_W = 600;
+  var LABEL_WIDTH = WIDE_LABEL_WIDTH;
   var LABEL_PAD_LEFT = 12;
   var NORMAL_CELL_W = 14;
   var COMPARE_CELL_W = 44; // wide enough for every column's date label
@@ -576,7 +643,9 @@
   var OVERVIEW_CELL_H = 6;
   var CELL_H = READABLE_CELL_H; // mutated by the density toggle
   var CELL_GAP = 1;
-  var RIGHT_MARGIN_W = NORMAL_CELL_W * 5;
+  var WIDE_RIGHT_MARGIN_W = NORMAL_CELL_W * 5;
+  var NARROW_RIGHT_MARGIN_W = 50; // still fits the "History" heading
+  var RIGHT_MARGIN_W = WIDE_RIGHT_MARGIN_W;
   var GRID_MARGIN_GAP = 9; // breathing room before the recurrence margin/History
   var DATE_LABEL_H = 15; // sparse "8/15"-style run labels above the bars
   var HEADER_FONT = "11px 'Atkinson Hyperlegible', sans-serif";
@@ -591,6 +660,7 @@
   var CHECK_ROW_TOP = DATE_LABEL_H + DATE_BAR_GAP + BAR_MAX_H + BAR_GAP + STRIP_H + CHECK_GAP;
   var TOP_MARGIN_H = CHECK_ROW_TOP + CHECK_ROW_H + TOP_PAD_BOTTOM;
   var MAX_DATE_LABELS = 6; // sparse - not one per column
+  var DATE_LABEL_SPACING = 48; // px between date labels' columns, room for "12/19"
   var BOTTOM_PAD_H = 24; // breathing room below the last row
 
   var COLORS = {
@@ -1140,7 +1210,14 @@
       cctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
 
+    function fitMarginsToWidth() {
+      var narrow = container.clientWidth < NARROW_CONTAINER_W;
+      LABEL_WIDTH = narrow ? NARROW_LABEL_WIDTH : WIDE_LABEL_WIDTH;
+      RIGHT_MARGIN_W = narrow ? NARROW_RIGHT_MARGIN_W : WIDE_RIGHT_MARGIN_W;
+    }
+
     function draw() {
+      fitMarginsToWidth();
       CELL_W = showingComparedOnly() ? COMPARE_CELL_W : NORMAL_CELL_W;
       if (showingComparedOnly()) {
         nCols = Math.max(1, Math.min(checkedRuns.length, computeCols()));
@@ -1188,7 +1265,7 @@
 
       // Sparse: only as many date labels as comfortably fit, always
       // including the first and last visible run.
-      var maxLabelsByWidth = Math.max(1, Math.floor((nCols * CELL_W) / 48));
+      var maxLabelsByWidth = Math.max(1, Math.floor((nCols * CELL_W) / DATE_LABEL_SPACING));
       var labelCount = Math.max(1, Math.min(MAX_DATE_LABELS, maxLabelsByWidth));
       var labelStep = showingComparedOnly() ? 1 : Math.max(1, Math.ceil(visibleRuns.length / labelCount));
 
@@ -1372,8 +1449,12 @@
         var x = LABEL_WIDTH + col * CELL_W;
         var stats = c.topStatsByRun[runId];
         var run = manifestByRun[runId] || {};
-        var isLastCol = col === c.visibleRuns.length - 1;
-        if (col % c.labelStep === 0 || isLastCol) {
+        var lastCol = c.visibleRuns.length - 1;
+        var isLastCol = col === lastCol;
+        // The last run is always labeled, so a stepped label too close to
+        // it gives way rather than overlapping it.
+        var crowdsLastLabel = !isLastCol && (lastCol - col) * CELL_W < DATE_LABEL_SPACING;
+        if ((col % c.labelStep === 0 && !crowdsLastLabel) || isLastCol) {
           ctx.save();
           ctx.font = HEADER_FONT;
           ctx.textBaseline = "top";

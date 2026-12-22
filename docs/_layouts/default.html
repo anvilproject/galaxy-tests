@@ -507,6 +507,41 @@
       font-size: 0.85rem;
       text-align: center;
     }
+
+    /* Phones: the switcher and tabs go under the title, left-aligned and
+       free to wrap, and the page gives up its side padding to the content. */
+    @media (max-width: 640px) {
+      header.gx-header {
+        padding: 1.25rem 1rem 1.25rem;
+      }
+      .gx-header h1 {
+        font-size: 1.5rem;
+      }
+      .gx-header p {
+        font-size: 0.95rem;
+      }
+      .gx-header__nav {
+        flex: 1 1 100%;
+        align-items: flex-start;
+      }
+      .gx-header__nav-group {
+        justify-content: flex-start;
+        gap: 0.4rem;
+      }
+      .gx-nav-tab {
+        font-size: 0.85rem;
+        padding: 0.35rem 0.6rem;
+      }
+      /* No tuck under the header: with the card's smaller padding its
+         first line would be hidden behind it. */
+      main.gx-content {
+        margin-top: 0.75rem;
+        padding: 0 0.5rem;
+      }
+      .gx-card {
+        padding: 1rem 0.75rem;
+      }
+    }
   </style>
 </head>
 <body>
