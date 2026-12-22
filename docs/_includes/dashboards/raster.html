@@ -14,7 +14,13 @@
   many tools it affected and how much of the toolset it actually covered (click
   it for a run-wide breakdown); the bar to the right of each tool shows how
   often that tool has had trouble over the runs currently shown (click it,
-  or the tool's name, for that tool's history).
+  or the tool's name, for that tool's history). Checkboxes above the
+  columns appear while the pointer is over the grid: check two or more
+  runs (the first check also checks the newest) and press Compare to see
+  only those runs side by side. "Errors or Failures" keeps tools that
+  failed or errored in the newest run or, once two runs are checked, in
+  any of them; "Changed" keeps tools whose result differs between the
+  checked runs. Press / to search for a tool.
 </p>
 
 <div class="gx-legend2">
@@ -788,9 +794,10 @@
   }
 
   // Per-run counts across ALL tools, not just the currently filtered rows
-  // (the "Errors & failures only" toggle only affects which rows draw() and
-  // hitTest() see - the top run-impact bar and every history/
-  // run-wide inspector view still reason about the whole toolset). Tool-
+  // (the "Errors or Failures" and "Changed" filters only affect which
+  // rows draw() and hitTest() see - the top run-impact bar and every
+  // history/run-wide inspector view still reason about the whole
+  // toolset). Tool-
   // weighted, not test-weighted: one heavily-tested tool shouldn't outweigh
   // a small infrastructure incident touching many tools a little.
   function computeTopStats(runId, tools, matrix) {
