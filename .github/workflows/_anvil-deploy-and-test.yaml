@@ -995,6 +995,19 @@ jobs:
             echo "test-budget-seconds=$(yq '.test_budget_seconds // 0' instances/anvil.yml)"
           } | tee -a "$GITHUB_OUTPUT"
 
+      # Galaxy refills its cached biocontainers listing once per thread
+      # that misses it, so the first burst of test jobs can time out on
+      # quay.io and run in Galaxy's own image instead of the tool's. A
+      # local workaround: remove it once Galaxy serializes that refill
+      # (see the script's docstring).
+      - name: Warm Galaxy's container resolution cache
+        if: ${{ inputs.run-tests }}
+        continue-on-error: true
+        env:
+          GALAXY_URL: http://${{ steps.vm-ip.outputs.ip }}/galaxy/
+          KEY: ${{ steps.api-key.outputs.key }}
+        run: python3 .github/scripts/anvil_warm_container_cache.py "${{ steps.select.outputs.list }}"
+
       # As admin, so the client can ask for test inputs by server path
       # (--force_path_paste). Time limits are in instances/anvil.yml.
       # continue-on-error so a failed run still gets its report, logs and
