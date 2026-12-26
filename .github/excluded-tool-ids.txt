@@ -53,6 +53,18 @@ data_manager
 /repos/ebi-gxa/dropletutils_read_10x/
 
 
+# --- Temporarily excluded --------------------------------------------
+# These fail for an external reason and are too costly to keep running
+# while it lasts. They do not meet the bar above; remove each entry, and
+# uncomment its pin, once the reason is gone.
+#
+# BUSCO (2026-12-25): its two online tests download lineages from
+# busco-data.ezlab.org, unreachable since 2026-12-22
+# (https://gitlab.com/ezlab/busco/-/issues/868). Each attempt costs ~10%
+# of the run. The other seven tests are skipped (reference data).
+/repos/iuc/busco/busco/
+
+
 # --- Container cannot start here ---------------------------------------
 # mgnify_seqprep requests rz9082/seqprep:v1.2-mgnify-v5.0, a personal Docker
 # Hub image with no /bin/bash. Galaxy's k8s runner launches containers with
